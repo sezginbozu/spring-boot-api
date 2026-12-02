@@ -5,7 +5,10 @@ import java.time.Instant;
 import java.util.UUID;
 
 @Entity
-@Table(name = "chat_message")
+@Table(name = "chat_message",
+        uniqueConstraints = @UniqueConstraint(name = "chat_message_client_uq",
+                columnNames = {"conversation_id", "sender_id", "client_message_id"}),
+        indexes = @Index(name = "chat_message_history_idx", columnList = "conversation_id, sent_at, id"))
 public class Message {
     public enum Kind { TEXT }
 
