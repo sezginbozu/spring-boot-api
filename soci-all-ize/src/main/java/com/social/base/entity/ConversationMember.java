@@ -5,7 +5,9 @@ import java.time.Instant;
 import java.util.UUID;
 
 @Entity
-@Table(name = "chat_conversation_member")
+@Table(name = "chat_conversation_member",
+        uniqueConstraints = @UniqueConstraint(name = "chat_member_pair_uq", columnNames = {"conversation_id", "user_id"}),
+        indexes = @Index(name = "chat_member_user_idx", columnList = "user_id, left_at"))
 public class ConversationMember {
     public enum Role { OWNER, ADMIN, MEMBER }
 

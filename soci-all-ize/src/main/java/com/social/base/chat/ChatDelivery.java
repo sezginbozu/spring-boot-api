@@ -1,0 +1,35 @@
+package com.social.base.chat;
+
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+import org.springframework.beans.factory.ObjectProvider;
+import org.springframework.stereotype.Component;
+import org.springframework.transaction.event.TransactionalEventListener;
+
+@Component
+public class ChatDelivery {
+    private static final Logger log = LoggerFactory.getLogger(ChatDelivery.class);
+    private final ChatService chat;
+    private final ChatSocket socket;
+    private final ObjectProvider<ChatRabbitConfiguration> rabbit;
+
+    public ChatDelivery(ChatService chat, ChatSocket socket, ObjectProvider<ChatRabbitConfiguration> rabbit) {
+        this.chat = chat;
+        this.socket = socket;
+        this.rabbit = rabbit;
+    }
+
+    @TransactionalEventListener
+    public void afterCommit(ChatPayloads.MessageCreated event) {
+        try {
+            var broker = rabbit.getIfAvailable();
+            if (broker == null) {
+                socket.deliver(chat.delivery(event.id()));
+            } else {
+                broker.publish(event.id());
+            }
+        } catch (RuntimeException error) {
+            log.warn("Live delivery failed for committed chat message {}", event.id(), error);
+        }
+    }
+}
