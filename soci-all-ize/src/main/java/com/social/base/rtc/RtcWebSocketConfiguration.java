@@ -1,0 +1,23 @@
+package com.social.base.rtc;
+
+import org.springframework.beans.factory.annotation.Value;
+import org.springframework.context.annotation.Bean;
+import org.springframework.context.annotation.Configuration;
+import org.springframework.web.socket.config.annotation.EnableWebSocket;
+import org.springframework.web.socket.config.annotation.WebSocketConfigurer;
+
+@Configuration(proxyBeanMethods = false)
+@EnableWebSocket
+public class RtcWebSocketConfiguration {
+    @Bean
+    RtcSignalingHandler rtcSignalingHandler() {
+        return new RtcSignalingHandler();
+    }
+
+    @Bean
+    WebSocketConfigurer rtcWebSocketConfigurer(
+            RtcSignalingHandler handler,
+            @Value("${app.rtc.allowed-origin:http://192.168.1.6:4200}") String origin) {
+        return registry -> registry.addHandler(handler, "/ws/rtc").setAllowedOrigins(origin);
+    }
+}

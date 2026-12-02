@@ -1,0 +1,99 @@
+package com.social.base.entity;
+
+import jakarta.persistence.*;
+import java.time.Instant;
+import java.util.UUID;
+
+@Entity
+@Table(name = "chat_message")
+public class Message {
+    public enum Kind { TEXT }
+
+    @Id
+    @GeneratedValue(strategy = GenerationType.UUID)
+    private UUID id;
+
+    @ManyToOne(fetch = FetchType.LAZY, optional = false)
+    @JoinColumn(name = "conversation_id", nullable = false)
+    private Conversation conversation;
+
+    @ManyToOne(fetch = FetchType.LAZY, optional = false)
+    @JoinColumn(name = "sender_id", nullable = false)
+    private ChatUser sender;
+
+    @Column(name = "client_message_id", nullable = false, updatable = false)
+    private UUID clientMessageId;
+
+    @Enumerated(EnumType.STRING)
+    @Column(nullable = false, length = 16)
+    private Kind kind;
+
+    @Column(columnDefinition = "text")
+    private String body;
+
+    @ManyToOne(fetch = FetchType.LAZY)
+    @JoinColumn(name = "reply_to_id")
+    private Message replyTo;
+
+    @Column(name = "sent_at", nullable = false, updatable = false)
+    private Instant sentAt;
+
+    @Column(name = "edited_at")
+    private Instant editedAt;
+
+    @Column(name = "deleted_at")
+    private Instant deletedAt;
+
+    protected Message() {
+    }
+
+    public Message(Conversation conversation, ChatUser sender, UUID clientMessageId, String body, Message replyTo) {
+        this.conversation = conversation;
+        this.sender = sender;
+        this.clientMessageId = clientMessageId;
+        this.kind = Kind.TEXT;
+        this.body = body;
+        this.replyTo = replyTo;
+        this.sentAt = Instant.now();
+    }
+
+    public UUID getId() {
+        return id;
+    }
+
+    public Conversation getConversation() {
+        return conversation;
+    }
+
+    public ChatUser getSender() {
+        return sender;
+    }
+
+    public UUID getClientMessageId() {
+        return clientMessageId;
+    }
+
+    public Kind getKind() {
+        return kind;
+    }
+
+    public String getBody() {
+        return body;
+    }
+
+    public Message getReplyTo() {
+        return replyTo;
+    }
+
+    public Instant getSentAt() {
+        return sentAt;
+    }
+
+    public Instant getEditedAt() {
+        return editedAt;
+    }
+
+    public Instant getDeletedAt() {
+        return deletedAt;
+    }
+}
