@@ -20,7 +20,7 @@ public class ChatDelivery {
     }
 
     @TransactionalEventListener
-    public void afterCommit(ChatPayloads.MessageCreated event) {
+    public void afterCommit(ChatPayloads.MessageChanged event) {
         try {
             var broker = rabbit.getIfAvailable();
             if (broker == null) {

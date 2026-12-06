@@ -1,92 +1,92 @@
 # Socialize text messaging
 
-The backend supports creating direct and group conversations, looking up users,
-reading paginated conversations and message history, sending text and replies,
-and broadcasting new messages to members' connected clients.
+The [Angular app](https://github.com/sezginbozu/angular-client) and this backend share the same messaging contract.
 
-## Authentication and profiles
+## Run locally
 
-Use your existing Spring Security authentication. The chat profile's
-`chat_user.username` must match the exact authenticated principal name.
-Provision one ChatUser for each authenticated account through your user
-provisioning flow or create test rows manually in your local database. For
-testing across clients, use two distinct authenticated accounts and profiles.
-The local WebRTC exception for /ws/rtc does not apply to /ws/chat.
+Use Java 17, Maven, and PostgreSQL. Configure the datasource through the
+existing application settings or `SPRING_DATASOURCE_URL`,
+`SPRING_DATASOURCE_USERNAME` and `SPRING_DATASOURCE_PASSWORD`. Use a separate
+development database. Start Spring on the address used by Angular's proxy:
 
-Angular should access the HTTP API and WebSocket over the same origin using
-a reverse proxy or the Angular dev-server proxy. A browser WebSocket does
-not accept Angular's HTTP Authorization interceptor headers. For a session
-based deployment, establish the authenticated browser session before opening
-the socket. If you use an authorization system with bearer tokens only, wire
-a server-side session exchange or a short-lived socket ticket before using
-the browser adapter. Use HTTPS/WSS for shared environments.
-
-Keep CSRF enabled. The example fetches a token from GET /api/chat/csrf
-before POST requests. If you use a custom filter chain, keep /api/chat/**
-and /ws/chat authenticated and configure `app.chat.allowed-origin` to the
-exact frontend origin if you use a separate origin.
-
-## HTTP and live delivery
-
-| Verb | Path | Purpose |
-| --- | --- | --- |
-| GET | /api/chat/me | Current profile |
-| GET | /api/chat/users?search=de | Search by username or display name |
-| POST | /api/chat/conversations | Create a direct or group conversation |
-| GET | /api/chat/conversations?offset=0&limit=25 | List the caller's conversations |
-| GET | /api/chat/conversations/{id}/messages | Read newest messages, newest first |
-| POST | /api/chat/conversations/{id}/messages | Save a text message or reply |
-| GET upgrade | /ws/chat | Receive committed message DTOs on a raw WebSocket |
-
-Create payload: `{"type":"DIRECT","participantIds":["recipient UUID"]}`.
-For GROUP supply a title and one or more other participants.
-
-Send payload: `{"clientMessageId":"client UUID","text":"Hello","replyToId":null}`.
-Generate the ID once and reuse it if the request is retried. The HTTP response
-acks persistence and includes the ID also delivered over WebSocket. Merge
-by server message ID to handle duplicates and keep each message in the
-conversation identified by conversationId. Render messages as text.
-On reconnect, reopen the socket and fetch missed history from PostgreSQL.
-Pass nextBefore as the before query parameter for older pages. Fetch further
-pages until you reach a known ID if there can be more than one page of gaps.
-
-The [Angular chat adapter](https://github.com/sezginbozu/angular-client/blob/main/chat-api.service.ts)
-works with HttpClient. Enable provideHttpClient and connect ChatComponent's messageSent
-event to ChatApi.send using a new crypto.randomUUID() per new message
-(available in a secure context). Use ChatApi.live to merge live arrivals
-and close the socket when it is no longer used.
-
-Example Angular development proxy entries:
-
-```json
-{
-  "/api/chat/**": { "target": "http://localhost:8080" },
-  "/ws/chat": { "target": "http://localhost:8080", "ws": true }
-}
+```cmd
+cd soci-all-ize
+mvn "-Dspring-boot.run.arguments=--server.address=127.0.0.1 --server.port=8080" spring-boot:run
 ```
 
-Set the proxy target to the actual Spring listen address and port. This
-repository's existing server.address may need a machine-specific override.
+The local `ddl-auto=update` setting creates or updates the chat tables. For an
+existing schema managed by migrations, apply `db/chat-module-upgrade.sql` as part
+of your PostgreSQL migration sequence, then use `ddl-auto=validate`. Check for
+duplicate emails, interest slugs, or user-interest pairs before adding the
+unique indexes. Use the existing Spring Session JDBC database setup.
+
+The schema keeps `chat_user`, `chat_interest`, `chat_user_interest`,
+`chat_conversation`, `chat_conversation_member`, and `chat_message`.
+The module adds `chat_credential` for hashed credentials and
+`chat_conversation_member.last_read_message_id` for the per-user read cursor.
+The interest catalog is initialized idempotently by slug at startup.
+Legacy chat profiles require credential provisioning or integration with
+your existing identity provider before they can sign in.
+
+## Authentication
+
+The chat API uses a dedicated Spring Security session context. Sign-in uses
+`POST /api/chat/auth/session` with form-encoded username and password. Sign-up
+creates a profile and password hash together. The frontend uses the same-origin
+session cookie for HTTP and WebSocket. Use HTTPS/WSS when deploying.
+
+Get `GET /api/chat/csrf` before each write, including sign-up, sign-in, and
+sign-out. Send the returned token in the returned header. Sign-in rotates the
+session ID. Chat WebSockets verify the associated session before each delivery.
+Set `app.chat.allowed-origin` to the actual Angular origin when it differs
+from the default `http://localhost:4200`. The development proxy forwards
+`/api/chat/**` and `/ws/chat` to Spring Boot.
+
+## Endpoints
+
+Paths in the table are relative to `/api/chat` except the WebSocket.
+
+| Method | Path | Purpose |
+| --- | --- | --- |
+| GET | /csrf | Obtain a CSRF token |
+| POST | /auth/register | Create account and profile |
+| POST | /auth/session | Sign in |
+| POST | /auth/logout | Invalidate the session |
+| GET, PUT | /profile | Get or update display name and interests |
+| GET | /interests | Get available interests |
+| GET | /discover?search=&offset=0 | Find people with at least one shared interest |
+| GET, POST | /conversations | List the inbox or create a direct or group conversation |
+| GET, PATCH | /conversations/{id} | Get a conversation or rename a group |
+| POST | /conversations/{id}/members | Add a matched person to a group |
+| DELETE | /conversations/{id}/members/{userId} | Remove a group member |
+| POST | /conversations/{id}/leave | Leave a group |
+| PUT | /conversations/{id}/read | Mark read through a message ID |
+| GET, POST | /conversations/{id}/messages | Read history or send text |
+| PATCH, DELETE | /conversations/{id}/messages/{messageId} | Edit or delete your own message |
+| WebSocket | /ws/chat | Receive committed messages, edits, and deletions |
+
+New direct and group chats require the initiating user to share an interest
+with each invitee. Existing members can continue a conversation after
+changing their interests. An existing direct conversation is reused.
+Groups support owners and admins managing membership. If the owner leaves,
+the longest-serving active member becomes the owner. Active members can see
+the group's history, including messages sent before they joined.
+
+Generate one `clientMessageId` UUID per new message and reuse it on retry.
+History is newest-first and uses `nextBefore` as the next `before` cursor.
+Clients merge messages by server ID. Deleted records retain a tombstone and
+reply relationships. Live push is best effort and clients fetch history after
+reconnecting.
 
 ## Multiple backend instances
 
-Set `app.chat.rabbit.enabled=true` on each backend instance and configure
-`spring.rabbitmq.host`, credentials and the same virtual host. Each instance
-gets an anonymous queue bound to a shared fanout exchange. On commit, only a
-message ID is published. The instance loads the message and current recipients
-from PostgreSQL and forwards it to the user's sockets on that instance.
-By default live delivery uses the local instance only.
+Enable `app.chat.rabbit.enabled=true` and configure the same RabbitMQ virtual
+host and PostgreSQL database on each instance. Each instance has its own
+temporary queue bound to the live exchange. RabbitMQ carries committed message
+IDs, and PostgreSQL remains the source of truth for history. Keep the local
+broker option disabled when running a single instance without RabbitMQ.
 
-PostgreSQL is the durable message history. Live notifications in this
-implementation are best effort, including during broker failure or a crash
-after commit. Clients can recover through history. Before depending on
-durable event publication, add a transactional outbox with publisher confirms.
-Before scaling to a large fleet, replace all-instance broadcast with delivery
-routed to gateway shards hosting the recipients, add load and failure tests,
-and monitor queue lag, fanout, and conversation write contention. Existing
-per-conversation locks serialize sends, which simplifies retry handling but
-also bounds hot group throughput. Keep audio and video on a separate WebRTC path.
-
-Use the new JPA indexes and uniqueness constraints with the existing local
-ddl-auto=update setting. For deployed databases, apply equivalent migrations
-and resolve preexisting duplicates before enabling unique constraints.
+This module uses broadcast to backend instances and a conversation lock for
+writes. Before running a large deployment, measure hot-group contention and
+gateway fan-out. Use recipient-aware routing and a transactional outbox if the
+deployment requires larger fleet scale and durable broker publication.

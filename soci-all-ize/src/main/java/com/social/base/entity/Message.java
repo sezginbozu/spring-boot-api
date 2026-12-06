@@ -2,6 +2,7 @@ package com.social.base.entity;
 
 import jakarta.persistence.*;
 import java.time.Instant;
+import java.time.temporal.ChronoUnit;
 import java.util.UUID;
 
 @Entity
@@ -57,7 +58,7 @@ public class Message {
         this.kind = Kind.TEXT;
         this.body = body;
         this.replyTo = replyTo;
-        this.sentAt = Instant.now();
+        this.sentAt = Instant.now().truncatedTo(ChronoUnit.MICROS);
     }
 
     public UUID getId() {
@@ -98,5 +99,15 @@ public class Message {
 
     public Instant getDeletedAt() {
         return deletedAt;
+    }
+
+    public void edit(String text) {
+        body = text;
+        editedAt = Instant.now().truncatedTo(ChronoUnit.MICROS);
+    }
+
+    public void delete() {
+        body = null;
+        deletedAt = Instant.now().truncatedTo(ChronoUnit.MICROS);
     }
 }

@@ -33,6 +33,10 @@ public class ConversationMember {
     @Column(name = "left_at")
     private Instant leftAt;
 
+    @ManyToOne(fetch = FetchType.LAZY)
+    @JoinColumn(name = "last_read_message_id", foreignKey = @ForeignKey(name = "chat_member_last_read_fk"))
+    private Message lastReadMessage;
+
     protected ConversationMember() {
     }
 
@@ -66,6 +70,25 @@ public class ConversationMember {
     public Instant getLeftAt() {
         return leftAt;
     }
+
+    public Message getLastReadMessage() {
+        return lastReadMessage;
+    }
+
+    public void markRead(Message message) {
+        lastReadMessage = message;
+    }
+
+    public void rejoin() {
+        role = Role.MEMBER;
+        leftAt = null;
+        joinedAt = Instant.now();
+    }
+
+    public void promoteToOwner() {
+        role = Role.OWNER;
+    }
+
     public void leave() {
         if (leftAt == null) {
             leftAt = Instant.now();

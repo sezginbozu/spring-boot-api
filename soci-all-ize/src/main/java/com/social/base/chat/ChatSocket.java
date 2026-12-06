@@ -6,6 +6,9 @@ import java.util.concurrent.ConcurrentHashMap;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Component;
+import org.springframework.security.core.context.SecurityContext;
+import org.springframework.session.SessionRepository;
+import org.springframework.web.socket.server.support.HttpSessionHandshakeInterceptor;
 import org.springframework.web.socket.CloseStatus;
 import org.springframework.web.socket.TextMessage;
 import org.springframework.web.socket.WebSocketSession;
@@ -20,14 +23,16 @@ public class ChatSocket extends TextWebSocketHandler {
     private final ConcurrentHashMap<String, ConcurrentHashMap<String, WebSocketSession>> sockets =
             new ConcurrentHashMap<>();
     private final ObjectMapper json;
+    private final SessionRepository<?> httpSessions;
 
-    public ChatSocket(ObjectMapper json) {
+    public ChatSocket(ObjectMapper json, SessionRepository<?> httpSessions) {
         this.json = json;
+        this.httpSessions = httpSessions;
     }
 
     @Override
     public void afterConnectionEstablished(WebSocketSession session) throws IOException {
-        if (session.getPrincipal() == null) {
+        if (session.getPrincipal() == null || !authorized(session)) {
             session.close(CloseStatus.POLICY_VIOLATION);
             return;
         }
@@ -68,13 +73,33 @@ public class ChatSocket extends TextWebSocketHandler {
             }
             for (WebSocketSession session : sessions.values()) {
                 try {
-                    session.sendMessage(payload);
+                    if (authorized(session)) {
+                        session.sendMessage(payload);
+                    } else {
+                        remove(session);
+                        session.close(CloseStatus.POLICY_VIOLATION);
+                    }
                 } catch (IOException | RuntimeException failure) {
                     remove(session);
                     close(session);
                 }
             }
         }
+    }
+
+    private boolean authorized(WebSocketSession socket) {
+        Object value = socket.getAttributes().get(HttpSessionHandshakeInterceptor.HTTP_SESSION_ID_ATTR_NAME);
+        if (!(value instanceof String id)) {
+            return false;
+        }
+        var session = httpSessions.findById(id);
+        if (session == null) {
+            return false;
+        }
+        Object context = session.getAttribute(ChatAuthenticationConfiguration.CHAT_CONTEXT);
+        return context instanceof SecurityContext security && security.getAuthentication() != null
+                && security.getAuthentication().isAuthenticated()
+                && security.getAuthentication().getName().equals(socket.getPrincipal().getName());
     }
 
     private void remove(WebSocketSession session) {

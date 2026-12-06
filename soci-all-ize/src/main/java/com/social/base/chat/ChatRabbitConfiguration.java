@@ -27,17 +27,17 @@ public class ChatRabbitConfiguration {
     }
 
     @Bean
-    FanoutExchange chatLiveExchange() {
+    static FanoutExchange chatLiveExchange() {
         return new FanoutExchange(EXCHANGE);
     }
 
     @Bean
-    AnonymousQueue chatLiveQueue() {
+    static AnonymousQueue chatLiveQueue() {
         return new AnonymousQueue();
     }
 
     @Bean
-    Binding chatLiveBinding(AnonymousQueue chatLiveQueue, FanoutExchange chatLiveExchange) {
+    static Binding chatLiveBinding(AnonymousQueue chatLiveQueue, FanoutExchange chatLiveExchange) {
         return BindingBuilder.bind(chatLiveQueue).to(chatLiveExchange);
     }
 

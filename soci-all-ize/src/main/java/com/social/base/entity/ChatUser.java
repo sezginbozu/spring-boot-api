@@ -5,7 +5,10 @@ import java.time.Instant;
 import java.util.UUID;
 
 @Entity
-@Table(name = "chat_user", uniqueConstraints = @UniqueConstraint(name = "chat_user_username_uq", columnNames = "username"))
+@Table(name = "chat_user", uniqueConstraints = {
+        @UniqueConstraint(name = "chat_user_username_uq", columnNames = "username"),
+        @UniqueConstraint(name = "chat_user_email_uq", columnNames = "email")
+})
 public class ChatUser {
     @Id
     @GeneratedValue(strategy = GenerationType.UUID)
@@ -66,5 +69,9 @@ public class ChatUser {
 
     public Instant getLastSeenAt() {
         return lastSeenAt;
+    }
+
+    public void rename(String displayName) {
+        this.displayName = displayName;
     }
 }

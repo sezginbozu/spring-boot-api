@@ -5,7 +5,7 @@ import java.time.Instant;
 import java.util.UUID;
 
 @Entity
-@Table(name = "chat_interest")
+@Table(name = "chat_interest", uniqueConstraints = @UniqueConstraint(name = "chat_interest_slug_uq", columnNames = "slug"))
 public class Interest {
     @Id
     @GeneratedValue(strategy = GenerationType.UUID)
