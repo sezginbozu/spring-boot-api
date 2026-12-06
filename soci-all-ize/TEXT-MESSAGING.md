@@ -50,8 +50,8 @@ On reconnect, reopen the socket and fetch missed history from PostgreSQL.
 Pass nextBefore as the before query parameter for older pages. Fetch further
 pages until you reach a known ID if there can be more than one page of gaps.
 
-The included Angular service works with HttpClient. Copy it to the Angular
-app, enable provideHttpClient, and connect ChatComponent's messageSent
+The [Angular chat adapter](https://github.com/sezginbozu/angular-client/blob/main/chat-api.service.ts)
+works with HttpClient. Enable provideHttpClient and connect ChatComponent's messageSent
 event to ChatApi.send using a new crypto.randomUUID() per new message
 (available in a secure context). Use ChatApi.live to merge live arrivals
 and close the socket when it is no longer used.
