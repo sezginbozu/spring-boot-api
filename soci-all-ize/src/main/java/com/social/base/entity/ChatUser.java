@@ -32,6 +32,30 @@ public class ChatUser {
     @Column(name = "last_seen_at")
     private Instant lastSeenAt;
 
+    @Embedded
+    private ProfilePlaces places;
+
+    public ProfilePlaces getPlaces() { return places; }
+
+    public void setPlaces(ProfilePlaces places) { this.places = places; }
+
+    @Column(name = "privacy_version")
+    private Integer privacyVersion;
+
+    @Column(name = "privacy_accepted_at")
+    private Instant privacyAcceptedAt;
+
+    public boolean hasAcceptedPrivacy(int version) {
+        return privacyVersion != null && privacyVersion == version && privacyAcceptedAt != null;
+    }
+
+    public void acceptPrivacy(int version) {
+        if (!hasAcceptedPrivacy(version)) {
+            privacyVersion = version;
+            privacyAcceptedAt = Instant.now();
+        }
+    }
+
     protected ChatUser() {
     }
 

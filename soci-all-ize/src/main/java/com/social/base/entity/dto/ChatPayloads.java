@@ -1,0 +1,52 @@
+package com.social.base.entity.dto;
+
+import com.fasterxml.jackson.annotation.JsonIgnoreProperties;
+import com.social.base.entity.Conversation;
+import com.social.base.entity.ConversationMember;
+
+import java.time.Instant;
+import java.util.List;
+import java.util.Map;
+import java.util.UUID;
+
+public final class ChatPayloads {
+    private ChatPayloads() {}
+
+    @JsonIgnoreProperties("parameterName")
+    public record CsrfResponse(String headerName, String token) {}
+
+    public record User(UUID id, String username, String displayName, String avatarUrl) {}
+    public record Register(String username, String email, String displayName, String password) {}
+    public record InterestView(UUID id, String slug, String name) {}
+    public record PlaceArea(double lat, double lng, int radiusKm) {}
+    public record Places(String current, String past, String upcoming, String wishlist, boolean share,
+                         Map<String, PlaceArea> areas) {
+        public Places(String current, String past, String upcoming, String wishlist, boolean share) {
+            this(current, past, upcoming, wishlist, share, null);
+        }
+    }
+    public record PlacePrompt(String text) {}
+    public record PlaceSuggestions(String past, String upcoming, String wishlist) {}
+    public record Profile(User user, List<InterestView> interests, Places places) {}
+    public record ProfileUpdate(String displayName, List<UUID> interestIds, Places places) {
+        public ProfileUpdate(String displayName, List<UUID> interestIds) {
+            this(displayName, interestIds, null);
+        }
+    }
+    public record Match(User user, List<InterestView> sharedInterests, Places sharedPlaces) {}
+    public record Matches(List<Match> matches, Integer nextOffset) {}
+
+    public record CreateConversation(Conversation.Type type, String title, List<UUID> participantIds) {}
+    public record ConversationSummary(UUID id, Conversation.Type type, String title, List<User> participants,
+                                      ConversationMember.Role myRole, List<UUID> managerIds, TextMessage lastMessage, boolean unread) {}
+    public record TitleChange(String title) {}
+    public record AddMember(UUID userId) {}
+    public record MarkRead(UUID messageId) {}
+
+    public record SendMessage(UUID clientMessageId, String text, UUID replyToId) {}
+    public record EditMessage(String text) {}
+    public record TextMessage(UUID id, UUID conversationId, UUID senderId, UUID clientMessageId,
+                              String text, UUID replyToId, Instant sentAt, Instant editedAt, Instant deletedAt) {}
+    public record History(List<TextMessage> messages, UUID nextBefore) {}
+    public record Delivery(List<String> recipients, TextMessage message) {}
+}

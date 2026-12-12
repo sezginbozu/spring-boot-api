@@ -2,8 +2,12 @@ package com.social.base;
 
 import com.social.base.control.ChatAccounts;
 import com.social.base.control.ChatService;
+import com.social.base.control.MessageRetention;
+import jakarta.persistence.EntityManager;
 import com.social.base.entity.Conversation;
 import com.social.base.entity.dto.ChatPayloads.CreateConversation;
+import com.social.base.entity.dto.ChatPayloads.PlaceArea;
+import com.social.base.entity.dto.ChatPayloads.Places;
 import com.social.base.entity.dto.ChatPayloads.ProfileUpdate;
 import com.social.base.entity.dto.ChatPayloads.Register;
 import com.social.base.entity.dto.ChatPayloads.SendMessage;
@@ -13,16 +17,23 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
 import org.springframework.test.web.servlet.MockMvc;
+import jakarta.servlet.http.Cookie;
+import java.net.HttpCookie;
+import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.util.List;
+import java.util.Map;
 import java.util.UUID;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.csrf;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.header;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
@@ -38,6 +49,15 @@ class SociAllIzeApplicationTests {
 
     @Autowired
     private MockMvc mvc;
+
+    @Autowired
+    private JdbcTemplate jdbc;
+
+    @Autowired
+    private EntityManager entities;
+
+    @Autowired
+    private MessageRetention retention;
 
     @Test
     void contextLoads() {
@@ -58,6 +78,9 @@ class SociAllIzeApplicationTests {
     void findsSharedInterestsAndPreservesConversationHistory() {
         String search = "%" + UUID.randomUUID();
         User sender = register("Sender");
+        assertFalse(accounts.hasAcceptedPrivacy(sender.username()));
+        accounts.acceptPrivacy(sender.username(), ChatAccounts.PRIVACY_VERSION);
+        assertTrue(accounts.hasAcceptedPrivacy(sender.username()));
         User recipient = register(search);
         var catalog = accounts.interests();
         UUID interest = catalog.get(0).id();
@@ -71,6 +94,19 @@ class SociAllIzeApplicationTests {
         assertEquals(1, matches.matches().size());
         assertEquals(recipient.id(), matches.matches().get(0).user().id());
         assertEquals(interest, matches.matches().get(0).sharedInterests().get(0).id());
+
+        accounts.updateProfile(sender.username(), new ProfileUpdate(sender.displayName(), List.of(interest),
+                new Places("Istanbul", null, null, null, true, Map.of("current", new PlaceArea(41.034, 28.974, 25)))));
+        assertEquals(new PlaceArea(41.0, 29.0, 25), accounts.profile(sender.username()).places().areas().get("current"));
+        accounts.updateProfile(recipient.username(), new ProfileUpdate(recipient.displayName(), List.of(interest),
+                new Places("istanbul", "Ankara", null, null, false)));
+        assertNull(accounts.discover(sender.username(), search, 0, 1).matches().get(0).sharedPlaces());
+        accounts.updateProfile(recipient.username(), new ProfileUpdate(recipient.displayName(), List.of(interest),
+                new Places("istanbul", "Ankara", null, null, true)));
+        var sharedPlaces = accounts.discover(sender.username(), search, 0, 1).matches().get(0).sharedPlaces();
+        assertEquals("istanbul", sharedPlaces.current());
+        assertNull(sharedPlaces.past());
+        assertNull(sharedPlaces.areas());
 
         var request = new CreateConversation(Conversation.Type.DIRECT, null, List.of(recipient.id()));
         UUID conversation = chat.create(sender.username(), request).id();
@@ -94,7 +130,36 @@ class SociAllIzeApplicationTests {
 
         chat.markRead(recipient.username(), conversation, second.id());
         assertFalse(chat.conversation(recipient.username(), conversation).unread());
+        assertEquals(List.of(second.id()), chat.history(recipient.username(), conversation, null, 25, "SECOND")
+                .messages().stream().map(message -> message.id()).toList());
         assertNull(chat.delete(sender.username(), conversation, second.id()).text());
+        assertTrue(chat.history(recipient.username(), conversation, null, 25, "second").messages().isEmpty());
+
+        entities.flush();
+        jdbc.update("UPDATE chat_message SET sent_at = CURRENT_TIMESTAMP - INTERVAL '8 days' WHERE id = ?", first.id());
+        entities.clear();
+        assertFalse(chat.history(recipient.username(), conversation, null, 25).messages().stream()
+                .anyMatch(message -> message.id().equals(first.id())));
+        retention.purgeExpiredBodies();
+        assertNull(jdbc.queryForObject("SELECT body FROM chat_message WHERE id = ?", String.class, first.id()));
+    }
+
+    @Test
+    @Transactional
+    void requiresVersionedPrivacyAcceptanceBeforeWorkspaceRequests() throws Exception {
+        User user = register("Prototype user");
+        var login = mvc.perform(post("/api/chat/auth/session").with(csrf())
+                .param("username", user.username()).param("password", "test-password"))
+                .andExpect(status().isNoContent()).andReturn();
+        var session = HttpCookie.parse(login.getResponse().getHeader("Set-Cookie")).get(0);
+        var cookie = new Cookie(session.getName(), session.getValue());
+        mvc.perform(get("/api/chat/profile").cookie(cookie)).andExpect(status().isForbidden());
+        mvc.perform(get("/api/chat/privacy").cookie(cookie))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.accepted").value(false));
+        mvc.perform(put("/api/chat/privacy").cookie(cookie).with(csrf())
+                .contentType("application/json").content("{\"version\":" + ChatAccounts.PRIVACY_VERSION + "}"))
+                .andExpect(status().isNoContent());
+        mvc.perform(get("/api/chat/profile").cookie(cookie)).andExpect(status().isOk());
     }
 
     private User register(String displayName) {

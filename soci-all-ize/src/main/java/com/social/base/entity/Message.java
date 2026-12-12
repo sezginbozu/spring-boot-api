@@ -1,6 +1,7 @@
 package com.social.base.entity;
 
 import jakarta.persistence.*;
+import java.time.Duration;
 import java.time.Instant;
 import java.time.temporal.ChronoUnit;
 import java.util.UUID;
@@ -12,6 +13,10 @@ import java.util.UUID;
         indexes = @Index(name = "chat_message_history_idx", columnList = "conversation_id, sent_at, id"))
 public class Message {
     public enum Kind { TEXT }
+
+    public static Instant retentionCutoff() { return Instant.now().minus(Duration.ofDays(7)); }
+
+    public boolean expired() { return !sentAt.isAfter(retentionCutoff()); }
 
     @Id
     @GeneratedValue(strategy = GenerationType.UUID)
