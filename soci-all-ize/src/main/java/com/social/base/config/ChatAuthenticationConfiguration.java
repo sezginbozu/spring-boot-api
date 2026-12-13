@@ -1,6 +1,7 @@
 package com.social.base.config;
 
 import com.social.base.control.ChatAccounts;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.core.annotation.Order;
@@ -15,6 +16,10 @@ import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.security.web.SecurityFilterChain;
 import org.springframework.security.web.authentication.HttpStatusEntryPoint;
 import org.springframework.security.web.context.HttpSessionSecurityContextRepository;
+import org.springframework.web.cors.CorsConfiguration;
+import org.springframework.web.cors.UrlBasedCorsConfigurationSource;
+
+import java.util.List;
 
 @Configuration(proxyBeanMethods = false)
 public class ChatAuthenticationConfiguration {
@@ -27,14 +32,26 @@ public class ChatAuthenticationConfiguration {
 
     @Bean
     @Order(1)
-    SecurityFilterChain chatSecurity(HttpSecurity http, ChatAccounts accounts, PasswordEncoder chatPasswordEncoder)
+    SecurityFilterChain chatSecurity(HttpSecurity http, ChatAccounts accounts, PasswordEncoder chatPasswordEncoder,
+            @Value("${app.chat.android-origin:}") String androidOrigin)
             throws Exception {
         var contextRepository = new HttpSessionSecurityContextRepository();
         contextRepository.setSpringSecurityContextKey(CHAT_CONTEXT);
         var authentication = new DaoAuthenticationProvider(accounts::loadCredentials);
         authentication.setPasswordEncoder(chatPasswordEncoder);
 
+        var cors = new UrlBasedCorsConfigurationSource();
+        if (!androidOrigin.isBlank()) {
+            var android = new CorsConfiguration();
+            android.setAllowedOrigins(List.of(androidOrigin));
+            android.setAllowedMethods(List.of("GET", "POST", "PUT", "PATCH", "DELETE"));
+            android.setAllowedHeaders(List.of("Content-Type", "X-CSRF-TOKEN"));
+            android.setAllowCredentials(true);
+            cors.registerCorsConfiguration("/api/chat/**", android);
+        }
+
         return http.securityMatcher("/api/chat/**", "/ws/chat")
+                .cors(config -> config.configurationSource(cors))
                 .securityContext(context -> context.securityContextRepository(contextRepository))
                 .authenticationProvider(authentication)
                 .authorizeHttpRequests(auth -> auth
