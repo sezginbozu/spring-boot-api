@@ -42,10 +42,10 @@ public class LiveAudioConfiguration {
 
     @Bean
     WebSocketConfigurer liveAudioWebSocketConfigurer(
-            RoomSocket handler, @Value("${app.chat.allowed-origin:http://localhost:4200}") String origin) {
+            RoomSocket handler, @Value("${app.chat.allowed-origin:http://localhost:4200,https://localhost:4200}") String[] origins) {
         return registry -> registry.addHandler(handler, "/api/chat/audio/socket")
                 .addInterceptors(new HttpSessionHandshakeInterceptor(List.of()))
-                .setAllowedOrigins(origin);
+                .setAllowedOrigins(origins);
     }
 
     static final class RoomSocket extends TextWebSocketHandler {

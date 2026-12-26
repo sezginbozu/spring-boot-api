@@ -13,17 +13,17 @@ import java.util.List;
 @EnableWebSocket
 public class ChatSocketConfiguration implements WebSocketConfigurer {
     private final ChatSocket socket;
-    private final String allowedOrigin;
+    private final String[] allowedOrigins;
 
     public ChatSocketConfiguration(ChatSocket socket,
-            @Value("${app.chat.allowed-origin:http://localhost:4200}") String allowedOrigin) {
+            @Value("${app.chat.allowed-origin:http://localhost:4200,https://localhost:4200}") String[] allowedOrigins) {
         this.socket = socket;
-        this.allowedOrigin = allowedOrigin;
+        this.allowedOrigins = allowedOrigins;
     }
 
     @Override
     public void registerWebSocketHandlers(WebSocketHandlerRegistry registry) {
         var session = new HttpSessionHandshakeInterceptor(List.of());
-        registry.addHandler(socket, "/ws/chat").addInterceptors(session).setAllowedOrigins(allowedOrigin);
+        registry.addHandler(socket, "/ws/chat").addInterceptors(session).setAllowedOrigins(allowedOrigins);
     }
 }

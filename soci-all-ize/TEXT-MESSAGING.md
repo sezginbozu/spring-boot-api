@@ -38,9 +38,11 @@ session cookie for HTTP and WebSocket. Use HTTPS/WSS when deploying.
 Get `GET /api/chat/csrf` before each write, including sign-up, sign-in, and
 sign-out. Send the returned token in the returned header. Sign-in rotates the
 session ID. Chat WebSockets verify the associated session before each delivery.
-Set `app.chat.allowed-origin` to the actual Angular origin when it differs
-from the default `http://localhost:4200`. The development proxy forwards
-`/api/chat/**` and `/ws/chat` to Spring Boot.
+Chat and audio WebSockets accept both `http://localhost:4200` and
+`https://localhost:4200` by default. Setting `app.chat.allowed-origin` or
+`APP_CHAT_ALLOWED_ORIGIN` replaces these defaults with a comma-separated list
+of trusted origins. The development proxy forwards `/api/chat/**` and
+`/ws/chat` to Spring Boot.
 
 ## Endpoints
 
