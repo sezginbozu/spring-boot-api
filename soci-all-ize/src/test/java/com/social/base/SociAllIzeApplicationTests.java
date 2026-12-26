@@ -27,6 +27,7 @@ import java.util.Map;
 import java.util.UUID;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
@@ -39,9 +40,55 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
-@SpringBootTest(properties = "app.chat.android-origin=https://app.sociallize.invalid")
+@SpringBootTest(properties = {"app.chat.android-origin=https://app.sociallize.invalid", "GOOGLE_CLIENT_ID=client"})
 @AutoConfigureMockMvc
 class SociAllIzeApplicationTests {
+    @org.springframework.test.context.bean.override.mockito.MockitoBean
+    private com.social.base.boundry.rest.GoogleLoginController.GoogleTokens tokens;
+
+    @Test
+    @Transactional
+    void googleAccountUsesStableSubjectAndCannotClaimAnotherEmail() {
+        String subject = UUID.randomUUID().toString();
+        String email = subject + "@example.test";
+        String username = accounts.googleLogin(subject, email, "Google user");
+        assertEquals(username, accounts.googleLogin(subject, "changed@example.test", "New name"));
+        assertThrows(org.springframework.web.server.ResponseStatusException.class,
+                () -> accounts.googleLogin("different", email, "Other"));
+    }
+
+    @Test
+    void googleSessionRequiresChallengeAndRespectsPrivacy() throws Exception {
+        String url = "/api/chat/auth/google";
+        var options = mvc.perform(get(url)).andExpect(status().isOk()).andReturn().getResponse();
+        var before = HttpCookie.parse(options.getHeader("Set-Cookie")).get(0);
+        var cookie = new Cookie(before.getName(), before.getValue());
+        String nonce = new tools.jackson.databind.json.JsonMapper()
+                .readTree(options.getContentAsString()).get("nonce").asString();
+        String subject = UUID.randomUUID().toString();
+        var jwt = org.springframework.security.oauth2.jwt.Jwt.withTokenValue("test")
+                .header("alg", "RS256").issuer("https://accounts.google.com")
+                .subject(subject).audience(List.of("client")).expiresAt(java.time.Instant.now().plusSeconds(60))
+                .claim("email", subject + "@example.test").claim("email_verified", true);
+        org.mockito.Mockito.when(tokens.decode("test")).thenReturn(jwt.claim("nonce", "wrong").build())
+                .thenReturn(jwt.claim("nonce", nonce).build());
+        String body = "{\"credential\":\"test\"}";
+        mvc.perform(post(url).cookie(cookie).contentType("application/json").content(body))
+                .andExpect(status().isForbidden());
+        mvc.perform(post(url).cookie(cookie).with(csrf()).contentType("application/json").content(body))
+                .andExpect(status().isUnauthorized());
+        var response = mvc.perform(post(url).cookie(cookie).with(csrf()).contentType("application/json").content(body))
+                .andExpect(status().isNoContent()).andReturn().getResponse();
+        var after = HttpCookie.parse(response.getHeader("Set-Cookie")).get(0);
+        assertFalse(after.getValue().equals(before.getValue()));
+        var signedIn = new Cookie(after.getName(), after.getValue());
+        mvc.perform(get("/api/chat/privacy").cookie(signedIn))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.accepted").value(false));
+        mvc.perform(get("/api/chat/profile").cookie(signedIn)).andExpect(status().isForbidden());
+        mvc.perform(post("/api/chat/auth/logout").cookie(signedIn).with(csrf())).andExpect(status().isNoContent());
+        mvc.perform(get("/api/chat/privacy").cookie(signedIn)).andExpect(status().isUnauthorized());
+    }
+
     @Autowired
     private ChatAccounts accounts;
 

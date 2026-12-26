@@ -90,3 +90,22 @@ This module uses broadcast to backend instances and a conversation lock for
 writes. Before running a large deployment, measure hot-group contention and
 gateway fan-out. Use recipient-aware routing and a transactional outbox if the
 deployment requires larger fleet scale and durable broker publication.
+
+## Google authentication
+
+Apply db/chat-google.sql to existing PostgreSQL installations before deploying.
+Set GOOGLE_CLIENT_ID to the Google OAuth web client ID shared by the web and
+Android sign-in flows. Leave it unset to hide Google sign-in and reject Google
+credentials. Allow outbound HTTPS to www.googleapis.com for signing keys.
+The client README covers authorized origins and Android certificate registration.
+
+GET /api/chat/auth/google provides the public client ID and session nonce.
+POST to the same path with JSON `{"credential":"<Google ID token>"}`, the same
+session cookie and the CSRF header from /api/chat/csrf. On 204 use the new
+session cookie and fetch a fresh CSRF token before writes. The normal privacy
+gate and logout endpoint apply. Never log credentials.
+
+The first sign-in creates a profile with a generated username and no password
+credential. Returning users are matched by Google subject, even if the email
+changes. Existing profiles retain their original email and display name.
+A matching email on a different account returns 409 without linking accounts.

@@ -20,6 +20,15 @@ public class ChatUser {
     @Column(nullable = false, length = 254)
     private String email;
 
+    @Column(name = "google_subject", length = 255, unique = true, updatable = false)
+    private String googleSubject;
+
+    public static ChatUser google(String subject, String username, String email, String name) {
+        var user = new ChatUser(username, email, name, null);
+        user.googleSubject = subject;
+        return user;
+    }
+
     @Column(name = "display_name", nullable = false, length = 100)
     private String displayName;
 

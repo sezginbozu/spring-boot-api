@@ -79,6 +79,19 @@ public class ChatAccounts {
         credentials.save(new ChatCredential(user, passwords.encode(password)));
         return mapper.userView(user);
     }
+    @Transactional
+    public String googleLogin(String subject, String email, String name) {
+        return users.findByGoogleSubject(subject).orElseGet(() -> {
+            String address = clean(email, 254, "Email").toLowerCase(Locale.ROOT);
+            String username = "user_" + UUID.randomUUID().toString().replace("-", "").substring(0, 12);
+            if (users.existsByUsernameIgnoreCaseOrEmailIgnoreCase(username, address)) {
+                throw new ResponseStatusException(CONFLICT, "Use your existing sign-in method.");
+            }
+            String display = name == null || name.isBlank() || name.length() > 100 ? username : name.strip();
+            return users.saveAndFlush(ChatUser.google(subject, username, address, display));
+        }).getUsername();
+    }
+
 
     @Transactional(readOnly = true)
     public UserDetails loadCredentials(String login) {

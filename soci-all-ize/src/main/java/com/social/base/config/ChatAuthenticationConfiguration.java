@@ -55,8 +55,8 @@ public class ChatAuthenticationConfiguration {
                 .securityContext(context -> context.securityContextRepository(contextRepository))
                 .authenticationProvider(authentication)
                 .authorizeHttpRequests(auth -> auth
-                        .requestMatchers(HttpMethod.GET, "/api/chat/csrf").permitAll()
-                        .requestMatchers(HttpMethod.POST, "/api/chat/auth/register", "/api/chat/auth/session").permitAll()
+                        .requestMatchers(HttpMethod.GET, "/api/chat/csrf", "/api/chat/auth/google").permitAll()
+                        .requestMatchers(HttpMethod.POST, "/api/chat/auth/register", "/api/chat/auth/session", "/api/chat/auth/google").permitAll()
                         .requestMatchers("/api/chat/privacy", "/api/chat/auth/logout").authenticated()
                         .anyRequest().access((authenticationSupplier, context) -> {
                             var user = authenticationSupplier.get();

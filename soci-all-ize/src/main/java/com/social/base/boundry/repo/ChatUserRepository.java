@@ -16,6 +16,7 @@ import java.util.UUID;
 @RepositoryRestResource(exported = false)
 public interface ChatUserRepository extends JpaRepository<ChatUser, UUID> {
     Optional<ChatUser> findByUsername(String username);
+    Optional<ChatUser> findByGoogleSubject(String subject);
 
     boolean existsByUsernameIgnoreCaseOrEmailIgnoreCase(String username, String email);
 
