@@ -69,7 +69,12 @@ public class ChatModeration {
         Throwable cause = failure;
         for (int depth = 0; cause != null && depth < 12; depth++, cause = cause.getCause()) {
             if (cause instanceof OpenAIServiceException provider) {
-                log.warn("Message review failed with OpenAI HTTP {}.", provider.statusCode());
+                if (provider.code().filter("model_not_found"::equals).isPresent()) {
+                    log.warn("Message review failed with OpenAI HTTP {} (model_not_found). Check OPENAI_CHAT_MODEL and project model access.",
+                            provider.statusCode());
+                } else {
+                    log.warn("Message review failed with OpenAI HTTP {}.", provider.statusCode());
+                }
                 return;
             }
             if (cause instanceof RestClientResponseException provider) {

@@ -130,7 +130,9 @@ A matching email on a different account returns 409 without linking accounts.
 
 Apply `db/chat-connections.sql` if schema updates are managed manually.
 Enable the OpenAI chat provider with `CHAT_AI_MODEL=openai` and supply
-`OPENAI_API_KEY` in the backend environment. Message sends and edits return
+`OPENAI_API_KEY` in the backend environment. Review defaults to
+`gpt-4.1-mini`. Set `OPENAI_CHAT_MODEL` to a chat completions model available
+to the key's project if that model is unavailable. Message sends and edits return
 503 when review is unavailable. Keep the key on the backend.
 
 Users must accept the updated privacy notice and obtain a new mutual chat
