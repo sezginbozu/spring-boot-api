@@ -4,6 +4,8 @@ import com.querydsl.core.types.dsl.Expressions;
 import com.querydsl.jpa.JPAExpressions;
 import com.querydsl.jpa.impl.JPAQueryFactory;
 import com.social.base.entity.Conversation;
+import com.social.base.entity.ChatConnection;
+import static com.social.base.entity.QChatConnection.chatConnection;
 import com.social.base.entity.ConversationMember;
 import com.social.base.entity.QConversationMember;
 
@@ -41,8 +43,12 @@ class ConversationMemberRepositoryExtImpl implements ConversationMemberRepositor
                 .where(message.conversation.eq(conversation));
         var activityAt = Expressions.dateTimeTemplate(Instant.class, "coalesce({0}, {1})",
                 lastMessageAt, conversation.createdAt);
+        var accepted = JPAExpressions.selectOne().from(chatConnection).where(
+                chatConnection.conversationId.eq(conversation.id),
+                chatConnection.status.eq(ChatConnection.Status.ACCEPTED),
+                chatConnection.warningUntil.isNull().or(chatConnection.warningUntil.gt(Instant.now()))).exists();
         return queries.selectFrom(conversationMember).join(conversationMember.conversation, conversation).fetchJoin()
-                .where(conversationMember.user.id.eq(user), conversationMember.leftAt.isNull())
+                .where(conversationMember.user.id.eq(user), conversationMember.leftAt.isNull(), accepted)
                 .orderBy(activityAt.desc(), conversation.id.desc()).offset(offset).limit(limit).fetch();
     }
 }

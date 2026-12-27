@@ -44,6 +44,9 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 @AutoConfigureMockMvc
 class SociAllIzeApplicationTests {
     @org.springframework.test.context.bean.override.mockito.MockitoBean
+    private com.social.base.control.ChatModeration moderation;
+
+    @org.springframework.test.context.bean.override.mockito.MockitoBean
     private com.social.base.boundry.rest.GoogleLoginController.GoogleTokens tokens;
 
     @Test
@@ -173,7 +176,16 @@ class SociAllIzeApplicationTests {
         assertNull(sharedPlaces.areas());
 
         var request = new CreateConversation(Conversation.Type.DIRECT, null, List.of(recipient.id()));
-        UUID conversation = chat.create(sender.username(), request).id();
+        assertThrows(org.springframework.web.server.ResponseStatusException.class, () -> chat.create(sender.username(), request));
+        var pending = chat.requestConnection(sender.username(), recipient.id());
+        assertEquals("PENDING", pending.status());
+        assertThrows(org.springframework.web.server.ResponseStatusException.class,
+                () -> chat.decideConnection(sender.username(), pending.id(), true));
+        var accepted = chat.decideConnection(recipient.username(), pending.id(), true);
+        UUID conversation = accepted.conversationId();
+        org.mockito.Mockito.when(moderation.classify(org.mockito.ArgumentMatchers.anyString(),
+                org.mockito.ArgumentMatchers.anyList(), org.mockito.ArgumentMatchers.anyString()))
+                .thenReturn(com.social.base.control.ChatModeration.Verdict.ALLOW);
         assertEquals(conversation, chat.create(sender.username(), request).id());
         assertEquals(List.of(recipient.id()), chat.directPeers(sender.username()).stream().map(peer -> peer.user().id()).toList());
 
@@ -225,6 +237,42 @@ class SociAllIzeApplicationTests {
                 .contentType("application/json").content("{\"version\":" + ChatAccounts.PRIVACY_VERSION + "}"))
                 .andExpect(status().isNoContent());
         mvc.perform(get("/api/chat/profile").cookie(cookie)).andExpect(status().isOk());
+    }
+
+    @Test
+    @Transactional
+    void scopeWarningCanBeClearedBeforeDeadlineButBlocksBothDirectionsAfterExpiry() {
+        User alice = register("Alice");
+        User bob = register("Bob");
+        UUID interest = accounts.interests().get(0).id();
+        accounts.updateProfile(alice.username(), new ProfileUpdate(alice.displayName(), List.of(interest)));
+        accounts.updateProfile(bob.username(), new ProfileUpdate(bob.displayName(), List.of(interest)));
+        var pending = chat.requestConnection(alice.username(), bob.id());
+        UUID conversation = chat.decideConnection(bob.username(), pending.id(), true).conversationId();
+        org.mockito.Mockito.when(moderation.classify(org.mockito.ArgumentMatchers.anyString(),
+                org.mockito.ArgumentMatchers.anyList(), org.mockito.ArgumentMatchers.anyString()))
+                .thenReturn(com.social.base.control.ChatModeration.Verdict.OFF_TOPIC,
+                        com.social.base.control.ChatModeration.Verdict.ALLOW,
+                        com.social.base.control.ChatModeration.Verdict.OFF_TOPIC);
+        assertThrows(org.springframework.web.server.ResponseStatusException.class,
+                () -> chat.send(alice.username(), conversation, new SendMessage(UUID.randomUUID(), "Unrelated", null)));
+        assertTrue(chat.history(bob.username(), conversation, null, 10).messages().isEmpty());
+        assertTrue(chat.connections(bob.username()).get(0).warningUntil().isAfter(java.time.Instant.now()));
+        chat.send(bob.username(), conversation, new SendMessage(UUID.randomUUID(), "Let's discuss our hobby", null));
+        assertNull(chat.connections(alice.username()).get(0).warningUntil());
+        assertThrows(org.springframework.web.server.ResponseStatusException.class,
+                () -> chat.send(alice.username(), conversation, new SendMessage(UUID.randomUUID(), "Unrelated again", null)));
+        entities.flush();
+        jdbc.update("UPDATE chat_connection SET warning_until = CURRENT_TIMESTAMP - INTERVAL '1 second' WHERE id = ?", pending.id());
+        entities.clear();
+
+        assertEquals("BLOCKED", chat.connections(bob.username()).get(0).status());
+        assertTrue(chat.list(alice.username(), 0, 20).isEmpty());
+        assertTrue(chat.list(bob.username(), 0, 20).isEmpty());
+        assertThrows(org.springframework.web.server.ResponseStatusException.class,
+                () -> chat.requestConnection(bob.username(), alice.id()));
+        assertThrows(org.springframework.web.server.ResponseStatusException.class,
+                () -> chat.send(bob.username(), conversation, new SendMessage(UUID.randomUUID(), "Too late", null)));
     }
 
     @Test

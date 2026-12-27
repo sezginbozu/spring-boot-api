@@ -4,7 +4,6 @@ import com.social.base.boundry.websocket.ChatSocket;
 import com.social.base.control.ChatAccounts;
 import com.social.base.control.ChatService;
 import org.springframework.dao.DataIntegrityViolationException;
-import org.springframework.beans.factory.annotation.Value;
 import org.springframework.http.CacheControl;
 import org.springframework.http.ProblemDetail;
 import org.springframework.http.ResponseEntity;
@@ -27,15 +26,12 @@ public class ChatController {
     private final ChatAccounts accounts;
     private final ObjectMapper objectMapper;
     private final ChatSocket socket;
-    private final boolean callsEnabled;
 
-    public ChatController(ChatService chat, ChatAccounts accounts, ObjectMapper objectMapper, ChatSocket socket,
-            @Value("${app.chat.calls.enabled:true}") boolean callsEnabled) {
+    public ChatController(ChatService chat, ChatAccounts accounts, ObjectMapper objectMapper, ChatSocket socket) {
         this.chat = chat;
         this.accounts = accounts;
         this.objectMapper = objectMapper;
         this.socket = socket;
-        this.callsEnabled = callsEnabled;
     }
 
     @GetMapping("/csrf")
@@ -64,7 +60,7 @@ public class ChatController {
 
     @GetMapping("/privacy")
     public PrivacyStatus privacy(Principal principal) {
-        return new PrivacyStatus(ChatAccounts.PRIVACY_VERSION, accounts.hasAcceptedPrivacy(name(principal)), callsEnabled);
+        return new PrivacyStatus(ChatAccounts.PRIVACY_VERSION, accounts.hasAcceptedPrivacy(name(principal)), false);
     }
 
     @PutMapping("/privacy")
@@ -102,6 +98,21 @@ public class ChatController {
     @GetMapping("/users")
     public List<User> users(Principal principal, @RequestParam String search) {
         return chat.findUsers(name(principal), search);
+    }
+
+    @GetMapping("/connections")
+    public ResponseEntity<List<ConnectionView>> connections(Principal principal) {
+        return ResponseEntity.ok().cacheControl(CacheControl.noStore()).body(chat.connections(name(principal)));
+    }
+
+    @PostMapping("/connections")
+    public ConnectionView requestConnection(Principal principal, @RequestBody ConnectionRequest request) {
+        return chat.requestConnection(name(principal), request.userId());
+    }
+
+    @PutMapping("/connections/{id}")
+    public ConnectionView decideConnection(Principal principal, @PathVariable String id, @RequestBody ConnectionDecision request) {
+        return chat.decideConnection(name(principal), id, request.accept());
     }
 
     @PostMapping("/conversations")

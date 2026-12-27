@@ -27,7 +27,7 @@ import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.ObjectMapper;
 
 @Configuration(proxyBeanMethods = false)
-@ConditionalOnProperty(name = "app.chat.calls.enabled", havingValue = "true", matchIfMissing = true)
+@ConditionalOnProperty(name = "app.chat.calls.enabled", havingValue = "true", matchIfMissing = false)
 public class LiveAudioConfiguration {
     @Bean
     RoomSocket liveAudioRoomSocket(

@@ -2,11 +2,13 @@ package com.social.base.boundry.websocket;
 
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.context.annotation.Bean;
+import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.web.socket.config.annotation.EnableWebSocket;
 import org.springframework.web.socket.config.annotation.WebSocketConfigurer;
 
 @Configuration(proxyBeanMethods = false)
+@ConditionalOnProperty(name = "app.chat.calls.enabled", havingValue = "true")
 @EnableWebSocket
 public class RtcWebSocketConfiguration {
     @Bean

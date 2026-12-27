@@ -1,6 +1,10 @@
 package com.social.base.control;
 
 import com.social.base.boundry.repo.ChatUserRepository;
+import com.social.base.boundry.repo.ChatConnectionRepository;
+import com.social.base.entity.ChatConnection;
+import com.social.base.entity.ChatConnection.Status;
+import java.time.Instant;
 import com.social.base.boundry.repo.ConversationMemberRepository;
 import com.social.base.boundry.repo.ConversationRepository;
 import com.social.base.boundry.repo.MessageRepository;
@@ -12,7 +16,6 @@ import com.social.base.entity.Conversation;
 import com.social.base.entity.ConversationMember;
 import com.social.base.entity.Message;
 import org.springframework.context.ApplicationEventPublisher;
-import org.springframework.data.domain.PageRequest;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
@@ -37,10 +40,13 @@ public class ChatService {
     private final MessageRepository messages;
     private final ApplicationEventPublisher events;
     private final ChatAccounts accounts;
+    private final ChatConnectionRepository connections;
+    private final ChatModeration moderation;
 
     public ChatService(ChatMapper mapper, ChatUserRepository users, ConversationRepository conversations,
                        ConversationMemberRepository memberships, MessageRepository messages,
-                       ApplicationEventPublisher events, ChatAccounts accounts) {
+                       ApplicationEventPublisher events, ChatAccounts accounts,
+                       ChatConnectionRepository connections, ChatModeration moderation) {
         this.mapper = mapper;
         this.users = users;
         this.conversations = conversations;
@@ -48,11 +54,15 @@ public class ChatService {
         this.messages = messages;
         this.events = events;
         this.accounts = accounts;
+        this.connections = connections;
+        this.moderation = moderation;
     }
 
     @Transactional(readOnly = true)
     public List<DirectPeer> directPeers(String principal) {
         return memberships.findPeers(accounts.account(principal).getId(), Conversation.Type.DIRECT).stream()
+                .filter(member -> connections.findByConversationId(member.getConversation().getId())
+                        .filter(ChatConnection::canChat).isPresent())
                 .map(member -> new DirectPeer(member.getConversation().getId(), mapper.userView(member.getUser())))
                 .toList();
     }
@@ -69,48 +79,84 @@ public class ChatService {
         if (term.length() < 2 || term.length() > 100) {
             throw new ResponseStatusException(BAD_REQUEST, "Use 2 to 100 search characters.");
         }
-        return users.searchOtherUsers(caller.getId(), term, PageRequest.of(0, 20)).stream()
-                .map(mapper::userView).toList();
+        return accounts.discover(principal, term, 0, 20).matches().stream().map(Match::user).toList();
+    }
+
+    @Transactional(readOnly = true)
+    public List<ConnectionView> connections(String principal) {
+        UUID caller = accounts.account(principal).getId();
+        return connections.findByRequesterOrRecipient(caller, caller).stream()
+                .map(connection -> connectionView(connection, caller)).toList();
     }
 
     @Transactional
-    public ConversationSummary create(String principal, CreateConversation request) {
-        ChatUser creator = accounts.account(principal);
-        List<UUID> recipients = request.participantIds();
-        if (request.type() == null || recipients == null || recipients.isEmpty()
-                || recipients.size() >= MAX_MEMBERS || recipients.stream().anyMatch(Objects::isNull)
-                || recipients.contains(creator.getId())
-                || recipients.stream().distinct().count() != recipients.size()) {
-            throw new ResponseStatusException(BAD_REQUEST, "Choose 1 to 49 distinct other users.");
+    public ConnectionView requestConnection(String principal, UUID recipient) {
+        UUID caller = accounts.account(principal).getId();
+        if (recipient == null || recipient.equals(caller)) {
+            throw new ResponseStatusException(BAD_REQUEST, "Choose another person.");
         }
+        lockPair(caller, recipient);
+        var existing = connections.findById(pair(caller, recipient)).orElse(null);
+        if (existing != null) {
+            if (existing.statusAt(Instant.now()) == Status.BLOCKED || existing.status == Status.DECLINED) {
+                throw new ResponseStatusException(CONFLICT, "This connection is unavailable.");
+            }
+            return connectionView(existing, caller);
+        }
+        requireUser(recipient);
+        accounts.requireSharedInterest(caller, recipient);
+        return connectionView(connections.save(new ChatConnection(pair(caller, recipient), caller, recipient)), caller);
+    }
 
-        String title = null;
-        if (request.type() == Conversation.Type.DIRECT) {
-            if (recipients.size() != 1) {
-                throw new ResponseStatusException(BAD_REQUEST, "A direct conversation needs one other user.");
-            }
-            UUID recipient = recipients.get(0);
-            // Both participants lock the same profile before checking for a previously created direct chat.
-            UUID lockId = creator.getId().compareTo(recipient) < 0 ? creator.getId() : recipient;
-            users.findLockedById(lockId);
-            var existing = memberships.findDirectConversation(creator.getId(), recipient);
-            if (existing.isPresent()) {
-                return summary(existing.get());
-            }
+    @Transactional
+    public ConnectionView decideConnection(String principal, String id, boolean accept) {
+        ChatUser caller = accounts.account(principal);
+        var connection = connections.findLockedByRecipientAndId(caller.getId(), id)
+                .orElseThrow(() -> new ResponseStatusException(NOT_FOUND, "Request not found."));
+        if (connection.statusAt(Instant.now()) != Status.PENDING) return connectionView(connection, caller.getId());
+        if (!accept) {
+            connection.status = Status.DECLINED;
         } else {
-            title = clean(request.title(), 120, "Group name");
+            String topics = accounts.sharedTopics(connection.requester, caller.getId());
+            if (topics.isEmpty()) throw new ResponseStatusException(CONFLICT, "You no longer share an interest.");
+            ChatUser requester = requireUser(connection.requester);
+            var conversation = conversations.save(new Conversation(Conversation.Type.DIRECT, null, requester));
+            memberships.save(new ConversationMember(conversation, requester, ConversationMember.Role.OWNER));
+            memberships.save(new ConversationMember(conversation, caller, ConversationMember.Role.MEMBER));
+            connection.conversationId = conversation.getId();
+            connection.topics = topics;
+            connection.status = Status.ACCEPTED;
         }
+        return connectionView(connection, caller.getId());
+    }
 
-        var conversation = new Conversation(request.type(), title, creator);
-        conversations.save(conversation);
-        var membership = new ConversationMember(conversation, creator, ConversationMember.Role.OWNER);
-        memberships.save(membership);
-        recipients.forEach(id -> {
-            ChatUser participant = requireUser(id);
-            accounts.requireSharedInterest(creator.getId(), id);
-            memberships.save(new ConversationMember(conversation, participant, ConversationMember.Role.MEMBER));
-        });
-        return summary(membership);
+    @Transactional(readOnly = true)
+    public ConversationSummary create(String principal, CreateConversation request) {
+        UUID caller = accounts.account(principal).getId();
+        if (request.type() != Conversation.Type.DIRECT || request.participantIds() == null
+                || request.participantIds().size() != 1 || request.participantIds().get(0) == null) {
+            throw new ResponseStatusException(FORBIDDEN, "Only accepted one-to-one text chats are available.");
+        }
+        var connection = connections.findById(pair(caller, request.participantIds().get(0)))
+                .filter(ChatConnection::canChat)
+                .orElseThrow(() -> new ResponseStatusException(FORBIDDEN, "An accepted chat request is required."));
+        return summary(requireMembership(connection.conversationId, caller));
+    }
+
+    private ConnectionView connectionView(ChatConnection connection, UUID caller) {
+        boolean incoming = caller.equals(connection.recipient);
+        Status status = connection.statusAt(Instant.now());
+        return new ConnectionView(connection.id, mapper.userView(requireUser(incoming ? connection.requester : connection.recipient)),
+                incoming, status.name(), status == Status.ACCEPTED ? connection.conversationId : null,
+                status == Status.ACCEPTED ? connection.topics : null, connection.warningUntil);
+    }
+
+    private static String pair(UUID first, UUID second) {
+        return first.compareTo(second) < 0 ? first + ":" + second : second + ":" + first;
+    }
+
+    private void lockPair(UUID first, UUID second) {
+        users.findLockedById(first.compareTo(second) < 0 ? first : second);
     }
 
     @Transactional(readOnly = true)
@@ -127,8 +173,7 @@ public class ChatService {
 
     @Transactional(readOnly = true)
     public boolean isActiveMember(String principal, UUID conversationId) {
-        return memberships.existsByConversation_IdAndUser_IdAndLeftAtIsNull(
-                conversationId, accounts.account(principal).getId());
+        return false; // Calls are disabled for text-only connections.
     }
 
     @Transactional(readOnly = true)
@@ -147,7 +192,7 @@ public class ChatService {
         return new History(rows.stream().limit(pageSize).map(mapper::messageView).toList(), next);
     }
 
-    @Transactional
+    @Transactional(noRollbackFor = OffTopicWarning.class)
     public TextMessage send(String principal, UUID conversationId, SendMessage request) {
         String text = messageText(request.text());
         if (request.clientMessageId() == null) {
@@ -167,13 +212,14 @@ public class ChatService {
         }
         Message reply = request.replyToId() == null ? null : requireMessage(conversationId, request.replyToId());
         if (reply != null && reply.expired()) throw new ResponseStatusException(GONE, "The original message has expired.");
+        review(conversationId, text);
         var message = new Message(member.getConversation(), member.getUser(), request.clientMessageId(), text, reply);
         messages.save(message);
         events.publishEvent(new MessageChanged(message.getId()));
         return mapper.messageView(message);
     }
 
-    @Transactional
+    @Transactional(noRollbackFor = OffTopicWarning.class)
     public TextMessage edit(String principal, UUID conversationId, UUID messageId, String text) {
         String validText = messageText(text);
         Message message = ownedMessage(principal, conversationId, messageId);
@@ -181,6 +227,7 @@ public class ChatService {
             throw new ResponseStatusException(CONFLICT, "This message was deleted.");
         }
         if (!message.getBody().equals(validText)) {
+            review(conversationId, validText);
             message.edit(validText);
             events.publishEvent(new MessageChanged(messageId));
         }
@@ -266,12 +313,42 @@ public class ChatService {
     @Transactional(readOnly = true, propagation = Propagation.REQUIRES_NEW)
     public Delivery delivery(UUID messageId) {
         Message message = messages.findById(messageId).orElse(null);
-        if (message == null) {
+        if (message == null || connections.findByConversationId(message.getConversation().getId())
+                .filter(ChatConnection::canChat).isEmpty()) {
             return null;
         }
         var recipients = activeMembers(message.getConversation().getId()).stream()
                 .map(member -> member.getUser().getUsername()).toList();
         return new Delivery(recipients, mapper.messageView(message));
+    }
+
+    private void review(UUID conversationId, String text) {
+        var connection = connections.findLockedByConversationId(conversationId)
+                .orElseThrow(() -> new ResponseStatusException(FORBIDDEN, "An accepted chat request is required."));
+        if (!connection.canChat()) throw new ResponseStatusException(GONE, "This connection has ended.");
+        var recent = messages.findHistory(conversationId, null, 6).stream()
+                .filter(message -> !message.expired() && message.getBody() != null)
+                .map(message -> message.getBody().substring(0, Math.min(350, message.getBody().length())))
+                .toList();
+        var verdict = moderation.classify(connection.topics, recent, text);
+        if (!connection.canChat()) throw new ResponseStatusException(GONE, "This connection has ended.");
+        switch (verdict) {
+            case CONTACT_DETAILS -> throw new ResponseStatusException(UNPROCESSABLE_ENTITY,
+                    "Keep contact details and social handles out of chat.");
+            case PROHIBITED -> throw new ResponseStatusException(UNPROCESSABLE_ENTITY,
+                    "This message could not be sent. Keep the conversation respectful and nonsexual.");
+            case OFF_TOPIC -> {
+                if (connection.warningUntil == null) connection.warningUntil = Instant.now().plusSeconds(86_400);
+                throw new OffTopicWarning();
+            }
+            case ALLOW -> connection.warningUntil = null;
+        }
+    }
+
+    private static final class OffTopicWarning extends ResponseStatusException {
+        private OffTopicWarning() {
+            super(UNPROCESSABLE_ENTITY, "Message blocked. Return to your shared interests within 24 hours of the first warning to keep this chat.");
+        }
     }
 
     private ChatUser requireUser(UUID userId) {
@@ -313,7 +390,8 @@ public class ChatService {
 
     private ConversationMember requireMembership(UUID conversation, UUID user) {
         ConversationMember member = membership(conversation, user);
-        if (member == null || member.getLeftAt() != null) {
+        if (member == null || member.getLeftAt() != null
+                || connections.findByConversationId(conversation).filter(ChatConnection::canChat).isEmpty()) {
             throw new ResponseStatusException(NOT_FOUND, "Conversation not found.");
         }
         return member;

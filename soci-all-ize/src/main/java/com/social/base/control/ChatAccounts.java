@@ -36,7 +36,7 @@ import static org.springframework.http.HttpStatus.*;
 
 @Service
 public class ChatAccounts {
-    public static final int PRIVACY_VERSION = 1;
+    public static final int PRIVACY_VERSION = 2;
     private final ChatMapper mapper;
     private final ChatUserRepository users;
     private final ChatCredentialRepository credentials;
@@ -191,6 +191,14 @@ public class ChatAccounts {
         return new Matches(page.stream().map(user -> new Match(mapper.userView(user),
                         sharedByUser.getOrDefault(user.getId(), List.of()), sharedPlaces(caller, user))).toList(),
                 people.size() > pageSize ? start + pageSize : null);
+    }
+
+    String sharedTopics(UUID first, UUID second) {
+        var own = userInterests.findProfileInterests(first).stream()
+                .map(Interest::getId).collect(toSet());
+        return userInterests.findProfileInterests(second).stream()
+                .filter(interest -> own.contains(interest.getId()))
+                .map(Interest::getName).sorted().collect(java.util.stream.Collectors.joining(", "));
     }
 
     void requireSharedInterest(UUID first, UUID second) {

@@ -125,3 +125,19 @@ The first sign-in creates a profile with a generated username and no password
 credential. Returning users are matched by Google subject, even if the email
 changes. Existing profiles retain their original email and display name.
 A matching email on a different account returns 409 without linking accounts.
+
+## Shared-interest requests and message review
+
+Apply `db/chat-connections.sql` if schema updates are managed manually.
+Enable the OpenAI chat provider with `CHAT_AI_MODEL=openai` and supply
+`OPENAI_API_KEY` in the backend environment. Message sends and edits return
+503 when review is unavailable. Keep the key on the backend.
+
+Users must accept the updated privacy notice and obtain a new mutual chat
+connection before messaging. Existing conversations created before requests
+were introduced are hidden. Accepted requests start a new text conversation
+with the interests shared at acceptance as its scope.
+
+Off-topic messages are blocked and start a 24-hour warning. An approved
+message clears the warning before the deadline. After it expires, both
+participants lose access and the same account pair cannot reconnect.

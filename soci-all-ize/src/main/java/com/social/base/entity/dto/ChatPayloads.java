@@ -39,6 +39,11 @@ public final class ChatPayloads {
     public record Match(User user, List<InterestView> sharedInterests, Places sharedPlaces) {}
     public record Matches(List<Match> matches, Integer nextOffset) {}
 
+    public record ConnectionRequest(UUID userId) {}
+    public record ConnectionDecision(boolean accept) {}
+    public record ConnectionView(String id, User peer, boolean incoming, String status,
+                                 UUID conversationId, String topics, Instant warningUntil) {}
+
     public record DirectPeer(UUID conversationId, User user) {}
     public record ContactPresence(UUID conversationId, User user, boolean online) {}
 
