@@ -10,3 +10,5 @@ CREATE TABLE IF NOT EXISTS chat_connection (
 );
 CREATE INDEX IF NOT EXISTS chat_connection_requester_idx ON chat_connection (requester);
 CREATE INDEX IF NOT EXISTS chat_connection_recipient_idx ON chat_connection (recipient);
+
+ALTER TABLE chat_connection ADD COLUMN IF NOT EXISTS off_topic_since timestamptz;

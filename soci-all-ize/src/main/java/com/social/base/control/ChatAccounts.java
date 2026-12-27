@@ -36,7 +36,7 @@ import static org.springframework.http.HttpStatus.*;
 
 @Service
 public class ChatAccounts {
-    public static final int PRIVACY_VERSION = 2;
+    public static final int PRIVACY_VERSION = 3;
     private final ChatMapper mapper;
     private final ChatUserRepository users;
     private final ChatCredentialRepository credentials;

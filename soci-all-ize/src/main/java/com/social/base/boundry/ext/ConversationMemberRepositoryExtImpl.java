@@ -45,7 +45,8 @@ class ConversationMemberRepositoryExtImpl implements ConversationMemberRepositor
                 lastMessageAt, conversation.createdAt);
         var accepted = JPAExpressions.selectOne().from(chatConnection).where(
                 chatConnection.conversationId.eq(conversation.id),
-                chatConnection.status.eq(ChatConnection.Status.ACCEPTED)).exists();
+                chatConnection.status.eq(ChatConnection.Status.ACCEPTED),
+                chatConnection.warningUntil.isNull().or(chatConnection.warningUntil.gt(Instant.now()))).exists();
         return queries.selectFrom(conversationMember).join(conversationMember.conversation, conversation).fetchJoin()
                 .where(conversationMember.user.id.eq(user), conversationMember.leftAt.isNull(), accepted)
                 .orderBy(activityAt.desc(), conversation.id.desc()).offset(offset).limit(limit).fetch();

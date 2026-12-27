@@ -126,10 +126,24 @@ credential. Returning users are matched by Google subject, even if the email
 changes. Existing profiles retain their original email and display name.
 A matching email on a different account returns 409 without linking accounts.
 
-## Shared-interest requests
+## Shared-interest requests and message review
 
 Apply `db/chat-connections.sql` if schema updates are managed manually.
-Users must accept the privacy notice and obtain a mutual chat connection
-before messaging. Accepted requests start a new text conversation and show
-the interests shared at acceptance. Sending and editing messages do not
-require an OpenAI connection.
+Set `GEMINI_API_KEY` in the backend environment and allow outbound HTTPS to
+`generativelanguage.googleapis.com`. The default review model is
+`gemini-3.5-flash-lite`. Override it with `GEMINI_CHAT_MODEL` if needed.
+Keep the key on the backend. Obvious contact details are rejected locally.
+Message sends and edits return 503 without saving if review is unavailable.
+
+Users must accept the updated privacy notice and obtain a new mutual chat
+connection before messaging. Existing conversations created before requests
+were introduced are hidden. Accepted requests start a new text conversation
+with the interests shared at acceptance as its scope.
+
+Off-topic messages are blocked. A further off-topic message at least five
+minutes after the start of the same streak raises a warning for both users.
+A substantive on-topic message clears the streak or warning.
+
+The warning expires 24 hours after it is raised. Access ends at the deadline
+and a Spring Batch job, checked once a minute, marks the connection blocked.
+The blocked relationship prevents either user from reconnecting.

@@ -1,6 +1,7 @@
 package com.social.base.entity;
 
 import jakarta.persistence.*;
+import java.time.Instant;
 import java.util.UUID;
 
 @Entity
@@ -20,6 +21,8 @@ public class ChatConnection {
     public UUID conversationId;
     @Column(length = 2000)
     public String topics;
+    public Instant offTopicSince;
+    public Instant warningUntil;
 
     protected ChatConnection() {}
 
@@ -30,7 +33,11 @@ public class ChatConnection {
         this.status = Status.PENDING;
     }
 
+    public Status statusAt(Instant now) {
+        return warningUntil != null && !now.isBefore(warningUntil) ? Status.BLOCKED : status;
+    }
+
     public boolean canChat() {
-        return status == Status.ACCEPTED;
+        return statusAt(Instant.now()) == Status.ACCEPTED;
     }
 }
