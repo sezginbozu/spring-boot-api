@@ -110,6 +110,18 @@ public class ChatController {
         return chat.requestConnection(name(principal), request.userId());
     }
 
+    @DeleteMapping("/connections/{conversationId}")
+    public ResponseEntity<Void> removeConnection(Principal principal, @PathVariable UUID conversationId) {
+        chat.endConnection(name(principal), conversationId, false);
+        return ResponseEntity.noContent().build();
+    }
+
+    @PutMapping("/connections/{conversationId}/block")
+    public ResponseEntity<Void> blockConnection(Principal principal, @PathVariable UUID conversationId) {
+        chat.endConnection(name(principal), conversationId, true);
+        return ResponseEntity.noContent().build();
+    }
+
     @PutMapping("/connections/{id}")
     public ConnectionView decideConnection(Principal principal, @PathVariable String id, @RequestBody ConnectionDecision request) {
         return chat.decideConnection(name(principal), id, request.accept());

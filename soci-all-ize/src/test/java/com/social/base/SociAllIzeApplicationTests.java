@@ -27,6 +27,7 @@ import java.util.Map;
 import java.util.UUID;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNotEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNull;
@@ -286,6 +287,38 @@ class SociAllIzeApplicationTests {
                 () -> chat.requestConnection(bob.username(), alice.id()));
         assertThrows(org.springframework.web.server.ResponseStatusException.class,
                 () -> chat.send(bob.username(), conversation, new SendMessage(UUID.randomUUID(), "Too late", null)));
+    }
+
+    @Test
+    @Transactional
+    void removingRequiresAnotherAcceptedRequestButBlockingPreventsEitherDirection() {
+        User alice = register("Remove Alice");
+        User bob = register("Remove Bob");
+        User stranger = register("Stranger");
+        UUID interest = accounts.interests().get(0).id();
+        accounts.updateProfile(alice.username(), new ProfileUpdate(alice.displayName(), List.of(interest)));
+        accounts.updateProfile(bob.username(), new ProfileUpdate(bob.displayName(), List.of(interest)));
+
+        var request = chat.requestConnection(alice.username(), bob.id());
+        UUID first = chat.decideConnection(bob.username(), request.id(), true).conversationId();
+        chat.endConnection(stranger.username(), first, true);
+        assertEquals("ACCEPTED", chat.connections(alice.username()).get(0).status());
+
+        chat.endConnection(alice.username(), first, false);
+        assertTrue(chat.list(bob.username(), 0, 20).isEmpty());
+        var newRequest = chat.requestConnection(bob.username(), alice.id());
+        assertEquals("PENDING", newRequest.status());
+        UUID second = chat.decideConnection(alice.username(), newRequest.id(), true).conversationId();
+        assertNotEquals(first, second);
+
+        chat.endConnection(alice.username(), second, true);
+        chat.endConnection(bob.username(), second, false);
+        assertTrue(chat.list(alice.username(), 0, 20).isEmpty());
+        assertTrue(chat.list(bob.username(), 0, 20).isEmpty());
+        assertThrows(org.springframework.web.server.ResponseStatusException.class,
+                () -> chat.requestConnection(alice.username(), bob.id()));
+        assertThrows(org.springframework.web.server.ResponseStatusException.class,
+                () -> chat.requestConnection(bob.username(), alice.id()));
     }
 
     @Test

@@ -130,6 +130,24 @@ public class ChatService {
         return connectionView(connection, caller.getId());
     }
 
+    @Transactional
+    public void endConnection(String principal, UUID conversationId, boolean block) {
+        UUID caller = accounts.account(principal).getId();
+        var connection = connections.findLockedByConversationId(conversationId)
+                .filter(item -> caller.equals(item.requester) || caller.equals(item.recipient))
+                .orElse(null);
+        if (connection == null || !connection.canChat()) return;
+
+        if (block) {
+            connection.status = Status.BLOCKED;
+            connection.offTopicSince = null;
+            connection.warningUntil = null;
+        } else {
+            connections.delete(connection);
+            connections.flush();
+        }
+    }
+
     @Transactional(readOnly = true)
     public ConversationSummary create(String principal, CreateConversation request) {
         UUID caller = accounts.account(principal).getId();
