@@ -128,6 +128,13 @@ public class ChatAccounts {
         selected.stream().filter(interest -> !existingIds.contains(interest.getId()))
                 .map(interest -> new UserInterest(user, interest))
                 .forEachOrdered(userInterests::save);
+        if (update.nearbyRadiusKm() != null) {
+            int radius = update.nearbyRadiusKm();
+            if (radius < 1 || radius > 500) {
+                throw new ResponseStatusException(BAD_REQUEST, "Choose a nearby radius from 1 to 500 km.");
+            }
+            user.setNearbyRadiusKm(radius);
+        }
         user.rename(name);
         if (update.places() != null) {
             var places = update.places();
@@ -145,7 +152,17 @@ public class ChatAccounts {
             user.setPlaces(new ProfilePlaces(current, past, upcoming, wishlist, places.share(), validated));
         }
         return new Profile(mapper.userView(user), selected.stream().map(mapper::interestView)
-                .sorted(Comparator.comparing(InterestView::name)).toList(), places(user));
+                .sorted(Comparator.comparing(InterestView::name)).toList(), places(user), user.getNearbyRadiusKm());
+    }
+
+    @Transactional(readOnly = true)
+    public List<User> nearby(String principal) {
+        var caller = account(principal);
+        var places = caller.getPlaces();
+        var area = places == null ? null : places.areas().get("current");
+        if (area == null || !places.share()) return List.of();
+        return users.findNearbyMatches(caller.getId(), area.lat(), area.lng(), caller.getNearbyRadiusKm())
+                .stream().map(mapper::userView).toList();
     }
 
     @Transactional(readOnly = true)
@@ -207,7 +224,7 @@ public class ChatAccounts {
     private Profile profile(ChatUser user) {
         List<InterestView> interests = userInterests.findProfileInterests(user.getId()).stream()
                 .map(mapper::interestView).toList();
-        return new Profile(mapper.userView(user), interests, places(user));
+        return new Profile(mapper.userView(user), interests, places(user), user.getNearbyRadiusKm());
     }
 
     private static Places places(ChatUser user) {

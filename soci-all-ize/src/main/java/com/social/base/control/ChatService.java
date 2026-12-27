@@ -51,6 +51,13 @@ public class ChatService {
     }
 
     @Transactional(readOnly = true)
+    public List<DirectPeer> directPeers(String principal) {
+        return memberships.findPeers(accounts.account(principal).getId(), Conversation.Type.DIRECT).stream()
+                .map(member -> new DirectPeer(member.getConversation().getId(), mapper.userView(member.getUser())))
+                .toList();
+    }
+
+    @Transactional(readOnly = true)
     public User me(String principal) {
         return mapper.userView(accounts.account(principal));
     }

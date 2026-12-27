@@ -83,6 +83,11 @@ public class ChatController {
         return accounts.updateProfile(name(principal), request);
     }
 
+    @GetMapping("/profile/nearby")
+    public ResponseEntity<List<User>> nearby(Principal principal) {
+        return ResponseEntity.ok().cacheControl(CacheControl.noStore()).body(accounts.nearby(name(principal)));
+    }
+
     @GetMapping("/interests")
     public List<InterestView> interests() {
         return accounts.interests();
@@ -113,6 +118,14 @@ public class ChatController {
     @GetMapping("/conversations/{id}")
     public ConversationSummary conversation(Principal principal, @PathVariable UUID id) {
         return chat.conversation(name(principal), id);
+    }
+
+    @GetMapping("/presence")
+    public ResponseEntity<List<ContactPresence>> contactPresence(Principal principal) {
+        var contacts = chat.directPeers(name(principal)).stream()
+                .map(peer -> new ContactPresence(peer.conversationId(), peer.user(), socket.isOnline(peer.user().username())))
+                .toList();
+        return ResponseEntity.ok().cacheControl(CacheControl.noStore()).body(contacts);
     }
 
     @GetMapping("/conversations/{id}/presence/{userId}")

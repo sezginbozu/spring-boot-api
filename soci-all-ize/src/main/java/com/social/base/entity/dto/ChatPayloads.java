@@ -27,14 +27,20 @@ public final class ChatPayloads {
     }
     public record PlacePrompt(String text) {}
     public record PlaceSuggestions(String past, String upcoming, String wishlist) {}
-    public record Profile(User user, List<InterestView> interests, Places places) {}
-    public record ProfileUpdate(String displayName, List<UUID> interestIds, Places places) {
+    public record Profile(User user, List<InterestView> interests, Places places, int nearbyRadiusKm) {}
+    public record ProfileUpdate(String displayName, List<UUID> interestIds, Places places, Integer nearbyRadiusKm) {
+        public ProfileUpdate(String displayName, List<UUID> interestIds, Places places) {
+            this(displayName, interestIds, places, null);
+        }
         public ProfileUpdate(String displayName, List<UUID> interestIds) {
             this(displayName, interestIds, null);
         }
     }
     public record Match(User user, List<InterestView> sharedInterests, Places sharedPlaces) {}
     public record Matches(List<Match> matches, Integer nextOffset) {}
+
+    public record DirectPeer(UUID conversationId, User user) {}
+    public record ContactPresence(UUID conversationId, User user, boolean online) {}
 
     public record CreateConversation(Conversation.Type type, String title, List<UUID> participantIds) {}
     public record ConversationSummary(UUID id, Conversation.Type type, String title, List<User> participants,

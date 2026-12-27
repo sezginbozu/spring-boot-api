@@ -1,5 +1,6 @@
 package com.social.base.boundry.repo;
 
+import com.social.base.entity.Conversation;
 import com.social.base.entity.ConversationMember;
 import com.social.base.boundry.ext.ConversationMemberRepositoryExt;
 import org.springframework.data.jpa.repository.JpaRepository;
@@ -16,6 +17,17 @@ public interface ConversationMemberRepository extends JpaRepository<Conversation
     boolean existsByConversation_IdAndUser_IdAndLeftAtIsNull(UUID conversationId, UUID userId);
 
     Optional<ConversationMember> findByConversation_IdAndUser_Id(UUID conversationId, UUID userId);
+
+    @Query("""
+            select peer from ConversationMember peer join fetch peer.user join fetch peer.conversation conversation
+            where peer.leftAt is null and peer.user.id <> :caller
+              and conversation.type = :type
+              and exists (
+                  select mine.id from ConversationMember mine
+                  where mine.conversation = conversation and mine.user.id = :caller and mine.leftAt is null
+              )
+            """)
+    List<ConversationMember> findPeers(@Param("caller") UUID caller, @Param("type") Conversation.Type type);
 
     @Query("""
             select m from ConversationMember m join fetch m.user where m.conversation.id = :conversationId

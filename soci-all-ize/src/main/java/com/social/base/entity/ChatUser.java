@@ -41,6 +41,17 @@ public class ChatUser {
     @Column(name = "last_seen_at")
     private Instant lastSeenAt;
 
+    @Column(name = "nearby_radius_km")
+    private Integer nearbyRadiusKm;
+
+    public int getNearbyRadiusKm() {
+        return nearbyRadiusKm == null ? 100 : nearbyRadiusKm;
+    }
+
+    public void setNearbyRadiusKm(int radius) {
+        nearbyRadiusKm = radius;
+    }
+
     @Embedded
     private ProfilePlaces places;
 

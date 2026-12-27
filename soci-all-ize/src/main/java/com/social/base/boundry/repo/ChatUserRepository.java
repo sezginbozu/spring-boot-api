@@ -26,6 +26,28 @@ public interface ChatUserRepository extends JpaRepository<ChatUser, UUID> {
     @Lock(LockModeType.PESSIMISTIC_WRITE)
     Optional<ChatUser> findLockedById(UUID id);
 
+    @Query(value = """
+            select candidate.* from chat_user candidate
+            cross join lateral (
+                select 6371 * acos(least(1.0, greatest(-1.0,
+                    sin(radians(:lat)) * sin(radians(cast(candidate.place_areas -> 'current' ->> 'lat' as double precision)))
+                    + cos(radians(:lat)) * cos(radians(cast(candidate.place_areas -> 'current' ->> 'lat' as double precision)))
+                    * cos(radians(cast(candidate.place_areas -> 'current' ->> 'lng' as double precision) - :lng))
+                ))) as distance_km
+            ) distance
+            where candidate.id <> :caller and candidate.place_share = true
+              and candidate.place_areas -> 'current' ->> 'lat' is not null
+              and candidate.place_areas -> 'current' ->> 'lng' is not null
+              and distance.distance_km <= :radius
+              and exists (
+                  select 1 from chat_user_interest mine join chat_user_interest theirs using (interest_id)
+                  where mine.user_id = :caller and theirs.user_id = candidate.id
+              )
+            order by distance.distance_km, candidate.id limit 100
+            """, nativeQuery = true)
+    List<ChatUser> findNearbyMatches(@Param("caller") UUID caller, @Param("lat") double lat,
+                                     @Param("lng") double lng, @Param("radius") int radius);
+
     @Query("""
             select u from ChatUser u where u.id <> :caller
             and (locate(lower(:term), lower(u.username)) > 0

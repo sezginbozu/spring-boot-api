@@ -175,6 +175,7 @@ class SociAllIzeApplicationTests {
         var request = new CreateConversation(Conversation.Type.DIRECT, null, List.of(recipient.id()));
         UUID conversation = chat.create(sender.username(), request).id();
         assertEquals(conversation, chat.create(sender.username(), request).id());
+        assertEquals(List.of(recipient.id()), chat.directPeers(sender.username()).stream().map(peer -> peer.user().id()).toList());
 
         var first = chat.send(sender.username(), conversation, new SendMessage(UUID.randomUUID(), "First", null));
         var reply = new SendMessage(UUID.randomUUID(), "Second", first.id());
@@ -224,6 +225,34 @@ class SociAllIzeApplicationTests {
                 .contentType("application/json").content("{\"version\":" + ChatAccounts.PRIVACY_VERSION + "}"))
                 .andExpect(status().isNoContent());
         mvc.perform(get("/api/chat/profile").cookie(cookie)).andExpect(status().isOk());
+    }
+
+    @Test
+    @Transactional
+    void nearbyAlertsUseSavedRadiusAndSharedAreas() {
+        User caller = register("Caller");
+        User peer = register("Nearby");
+        jdbc.update("INSERT INTO chat_interest (id, slug, name, created_at) VALUES (?, ?, ?, CURRENT_TIMESTAMP)",
+                UUID.randomUUID(), "nearby-" + caller.id(), "Nearby test");
+        UUID interest = accounts.interests().stream().filter(item -> item.slug().equals("nearby-" + caller.id()))
+                .findFirst().orElseThrow().id();
+        var here = new Places("My city", null, null, null, true, Map.of("current", new PlaceArea(0, 0, 20)));
+        var there = new Places("Their city", null, null, null, true, Map.of("current", new PlaceArea(0, .7, 20)));
+        assertEquals(100, accounts.profile(caller.username()).nearbyRadiusKm());
+        accounts.updateProfile(caller.username(), new ProfileUpdate(caller.displayName(), List.of(interest), here));
+        accounts.updateProfile(peer.username(), new ProfileUpdate(peer.displayName(), List.of(interest), there));
+        entities.flush();
+        assertTrue(accounts.nearby(caller.username()).stream().anyMatch(user -> user.id().equals(peer.id())));
+
+        accounts.updateProfile(caller.username(), new ProfileUpdate(caller.displayName(), List.of(interest), null, 50));
+        entities.flush();
+        assertTrue(accounts.nearby(caller.username()).isEmpty());
+
+        accounts.updateProfile(caller.username(), new ProfileUpdate(caller.displayName(), List.of(interest), null, 100));
+        var privateArea = new Places("Their city", null, null, null, false, there.areas());
+        accounts.updateProfile(peer.username(), new ProfileUpdate(peer.displayName(), List.of(interest), privateArea));
+        entities.flush();
+        assertTrue(accounts.nearby(caller.username()).isEmpty());
     }
 
     private User register(String displayName) {
