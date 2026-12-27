@@ -8,6 +8,7 @@ import org.springframework.web.socket.config.annotation.WebSocketHandlerRegistry
 import org.springframework.web.socket.server.support.HttpSessionHandshakeInterceptor;
 
 import java.util.List;
+import java.util.stream.Stream;
 
 @Configuration(proxyBeanMethods = false)
 @EnableWebSocket
@@ -16,9 +17,16 @@ public class ChatSocketConfiguration implements WebSocketConfigurer {
     private final String[] allowedOrigins;
 
     public ChatSocketConfiguration(ChatSocket socket,
-            @Value("${app.chat.allowed-origin:http://localhost:4200,https://localhost:4200}") String[] allowedOrigins) {
+            @Value("${app.chat.allowed-origin:http://localhost:4200,https://localhost:4200}") String[] allowedOrigins,
+            @Value("${app.chat.include-localhost:false}") boolean includeLocalhost) {
         this.socket = socket;
-        this.allowedOrigins = allowedOrigins;
+        this.allowedOrigins = withLocalhost(allowedOrigins, includeLocalhost);
+    }
+
+    static String[] withLocalhost(String[] origins, boolean includeLocalhost) {
+        if (!includeLocalhost) return origins;
+        return Stream.concat(Stream.of(origins), Stream.of("http://localhost:4200", "https://localhost:4200"))
+                .distinct().toArray(String[]::new);
     }
 
     @Override
