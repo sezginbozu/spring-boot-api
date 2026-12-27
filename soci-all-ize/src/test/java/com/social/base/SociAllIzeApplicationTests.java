@@ -242,51 +242,36 @@ class SociAllIzeApplicationTests {
 
     @Test
     @Transactional
-    void scopeWarningCanBeClearedBeforeDeadlineButBlocksBothDirectionsAfterExpiry() {
-        User alice = register("Alice");
-        User bob = register("Bob");
+    void scopeWarningsApplyImmediatelyAndRemoveOnlyTheOffendingGroupMember() {
+        User owner = register("Scope owner");
+        User offender = register("Scope offender");
         UUID interest = accounts.interests().get(0).id();
-        accounts.updateProfile(alice.username(), new ProfileUpdate(alice.displayName(), List.of(interest)));
-        accounts.updateProfile(bob.username(), new ProfileUpdate(bob.displayName(), List.of(interest)));
-        var pending = chat.requestConnection(alice.username(), bob.id());
-        UUID conversation = chat.decideConnection(bob.username(), pending.id(), true).conversationId();
+        for (User user : List.of(owner, offender)) {
+            accounts.updateProfile(user.username(), new ProfileUpdate(user.displayName(), List.of(interest)));
+        }
+        UUID group = chat.createGroup(owner.username(),
+                new com.social.base.entity.dto.ChatPayloads.CreateGroup("Scope test", List.of(interest), null)).id();
+        chat.joinGroup(offender.username(), group);
         org.mockito.Mockito.when(moderation.classify(org.mockito.ArgumentMatchers.anyString(),
                 org.mockito.ArgumentMatchers.anyList(), org.mockito.ArgumentMatchers.anyString()))
-                .thenReturn(com.social.base.control.ChatModeration.Verdict.UNINTERPRETABLE,
-                        com.social.base.control.ChatModeration.Verdict.OFF_TOPIC,
-                        com.social.base.control.ChatModeration.Verdict.OFF_TOPIC,
-                        com.social.base.control.ChatModeration.Verdict.ALLOW,
-                        com.social.base.control.ChatModeration.Verdict.OFF_TOPIC);
-        var unclear = assertThrows(org.springframework.web.server.ResponseStatusException.class,
-                () -> chat.send(alice.username(), conversation, new SendMessage(UUID.randomUUID(), "klkkjil", null)));
-        assertTrue(unclear.getReason().contains("rephrasing"));
-        assertNull(chat.connections(bob.username()).get(0).warningUntil());
+                .thenReturn(com.social.base.control.ChatModeration.Verdict.OFF_TOPIC);
+        var first = new SendMessage(UUID.randomUUID(), "Unrelated book", null);
+        assertTrue(assertThrows(org.springframework.web.server.ResponseStatusException.class,
+                () -> chat.send(offender.username(), group, first)).getReason().contains("1 of 5"));
+        assertTrue(assertThrows(org.springframework.web.server.ResponseStatusException.class,
+                () -> chat.send(offender.username(), group, first)).getReason().contains("1 of 5"));
+        for (int number = 2; number <= 5; number++) {
+            var warning = assertThrows(org.springframework.web.server.ResponseStatusException.class,
+                    () -> chat.send(offender.username(), group, new SendMessage(UUID.randomUUID(), "Unrelated", null)));
+            assertTrue(warning.getReason().contains(number + " of 5"));
+        }
+        var removed = assertThrows(org.springframework.web.server.ResponseStatusException.class,
+                () -> chat.send(offender.username(), group, new SendMessage(UUID.randomUUID(), "Another tangent", null)));
+        assertEquals(410, removed.getStatusCode().value());
         assertThrows(org.springframework.web.server.ResponseStatusException.class,
-                () -> chat.send(alice.username(), conversation, new SendMessage(UUID.randomUUID(), "Unrelated", null)));
-        assertTrue(chat.history(bob.username(), conversation, null, 10).messages().isEmpty());
-        assertNull(chat.connections(bob.username()).get(0).warningUntil());
-        entities.flush();
-        jdbc.update("UPDATE chat_connection SET off_topic_since = CURRENT_TIMESTAMP - INTERVAL '5 minutes' WHERE id = ?",
-                pending.id());
-        entities.clear();
-        assertThrows(org.springframework.web.server.ResponseStatusException.class,
-                () -> chat.send(alice.username(), conversation, new SendMessage(UUID.randomUUID(), "Still unrelated", null)));
-        assertTrue(chat.connections(bob.username()).get(0).warningUntil().isAfter(java.time.Instant.now()));
-        chat.send(bob.username(), conversation, new SendMessage(UUID.randomUUID(), "Let's discuss our hobby", null));
-        assertNull(chat.connections(alice.username()).get(0).warningUntil());
-        assertThrows(org.springframework.web.server.ResponseStatusException.class,
-                () -> chat.send(alice.username(), conversation, new SendMessage(UUID.randomUUID(), "Unrelated again", null)));
-        entities.flush();
-        jdbc.update("UPDATE chat_connection SET warning_until = CURRENT_TIMESTAMP - INTERVAL '1 second' WHERE id = ?", pending.id());
-        entities.clear();
-
-        assertEquals("BLOCKED", chat.connections(bob.username()).get(0).status());
-        assertTrue(chat.list(alice.username(), 0, 20).isEmpty());
-        assertTrue(chat.list(bob.username(), 0, 20).isEmpty());
-        assertThrows(org.springframework.web.server.ResponseStatusException.class,
-                () -> chat.requestConnection(bob.username(), alice.id()));
-        assertThrows(org.springframework.web.server.ResponseStatusException.class,
-                () -> chat.send(bob.username(), conversation, new SendMessage(UUID.randomUUID(), "Too late", null)));
+                () -> chat.joinGroup(offender.username(), group));
+        assertEquals(1, chat.conversation(owner.username(), group).participants().size());
+        assertTrue(chat.history(owner.username(), group, null, 10).messages().isEmpty());
     }
 
     @Test

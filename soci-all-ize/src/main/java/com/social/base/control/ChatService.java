@@ -8,7 +8,7 @@ import org.springframework.data.domain.PageRequest;
 import com.social.base.boundry.repo.ChatConnectionRepository;
 import com.social.base.entity.ChatConnection;
 import com.social.base.entity.ChatConnection.Status;
-import java.time.Instant;
+import java.nio.charset.StandardCharsets;
 import com.social.base.boundry.repo.ConversationMemberRepository;
 import com.social.base.boundry.repo.ConversationRepository;
 import com.social.base.boundry.repo.MessageRepository;
@@ -37,6 +37,8 @@ import static org.springframework.http.HttpStatus.*;
 @Service
 public class ChatService {
     private static final int MAX_MEMBERS = 50;
+    private static final int MAX_SCOPE_WARNINGS = 5;
+    private static final int REVIEW_CONTEXT_MESSAGES = 24;
 
     private final ChatMapper mapper;
     private final ChatUserRepository users;
@@ -108,7 +110,7 @@ public class ChatService {
         lockPair(caller, recipient);
         var existing = connections.findById(pair(caller, recipient)).orElse(null);
         if (existing != null) {
-            if (existing.statusAt(Instant.now()) == Status.BLOCKED || existing.status == Status.DECLINED) {
+            if (existing.status == Status.BLOCKED || existing.status == Status.DECLINED) {
                 throw new ResponseStatusException(CONFLICT, "This connection is unavailable.");
             }
             return connectionView(existing, caller);
@@ -123,7 +125,7 @@ public class ChatService {
         ChatUser caller = accounts.account(principal);
         var connection = connections.findLockedByRecipientAndId(caller.getId(), id)
                 .orElseThrow(() -> new ResponseStatusException(NOT_FOUND, "Request not found."));
-        if (connection.statusAt(Instant.now()) != Status.PENDING) return connectionView(connection, caller.getId());
+        if (connection.status != Status.PENDING) return connectionView(connection, caller.getId());
         if (!accept) {
             connection.status = Status.DECLINED;
         } else {
@@ -150,8 +152,6 @@ public class ChatService {
 
         if (block) {
             connection.status = Status.BLOCKED;
-            connection.offTopicSince = null;
-            connection.warningUntil = null;
         } else {
             connections.delete(connection);
             connections.flush();
@@ -245,6 +245,9 @@ public class ChatService {
         if (activeMembers(group.getId()).size() >= MAX_MEMBERS) {
             throw new ResponseStatusException(CONFLICT, "This group has reached 50 members.");
         }
+        if (existing != null && existing.exceededScopeWarnings(MAX_SCOPE_WARNINGS)) {
+            throw new ResponseStatusException(FORBIDDEN, "This member was removed for exceeding the group's scope warnings.");
+        }
         requireGroupInterest(user.getId(), group.getInterests());
         if (existing == null) return memberships.save(new ConversationMember(group, user, ConversationMember.Role.MEMBER));
         existing.rejoin();
@@ -253,10 +256,10 @@ public class ChatService {
 
     private ConnectionView connectionView(ChatConnection connection, UUID caller) {
         boolean incoming = caller.equals(connection.recipient);
-        Status status = connection.statusAt(Instant.now());
+        Status status = connection.status;
         return new ConnectionView(connection.id, mapper.userView(requireUser(incoming ? connection.requester : connection.recipient)),
                 incoming, status.name(), status == Status.ACCEPTED ? connection.conversationId : null,
-                status == Status.ACCEPTED ? connection.topics : null, connection.warningUntil);
+                status == Status.ACCEPTED ? connection.topics : null);
     }
 
     private static String pair(UUID first, UUID second) {
@@ -320,7 +323,7 @@ public class ChatService {
         }
         Message reply = request.replyToId() == null ? null : requireMessage(conversationId, request.replyToId());
         if (reply != null && reply.expired()) throw new ResponseStatusException(GONE, "The original message has expired.");
-        review(member.getConversation(), text);
+        review(member, text, "send:" + request.clientMessageId(), reply, null);
         var message = new Message(member.getConversation(), member.getUser(), request.clientMessageId(), text, reply);
         messages.save(message);
         events.publishEvent(new MessageChanged(message.getId()));
@@ -330,12 +333,13 @@ public class ChatService {
     @Transactional(noRollbackFor = OffTopicMessage.class)
     public TextMessage edit(String principal, UUID conversationId, UUID messageId, String text) {
         String validText = messageText(text);
-        Message message = ownedMessage(principal, conversationId, messageId);
+        ConversationMember member = lockMember(principal, conversationId);
+        Message message = requireOwnedMessage(member, conversationId, messageId);
         if (message.getDeletedAt() != null) {
             throw new ResponseStatusException(CONFLICT, "This message was deleted.");
         }
         if (!message.getBody().equals(validText)) {
-            review(message.getConversation(), validText);
+            review(member, validText, "edit:" + messageId + ":" + validText, message.getReplyTo(), messageId);
             message.edit(validText);
             events.publishEvent(new MessageChanged(messageId));
         }
@@ -402,6 +406,11 @@ public class ChatService {
     public void leaveGroup(String principal, UUID conversationId) {
         ConversationMember member = lockMember(principal, conversationId);
         requireGroup(member);
+        leaveGroupMember(member);
+    }
+
+    private void leaveGroupMember(ConversationMember member) {
+        UUID conversationId = member.getConversation().getId();
         member.leave();
         events.publishEvent(new ConversationMemberLeft(conversationId, member.getUser().getUsername()));
         if (member.getRole() == ConversationMember.Role.OWNER) {
@@ -443,16 +452,21 @@ public class ChatService {
         return member.getUser().getUsername();
     }
 
-    private void review(Conversation conversation, String text) {
+    private void review(ConversationMember member, String text, String attempt, Message reply, UUID editedId) {
+        Conversation conversation = member.getConversation();
         UUID conversationId = conversation.getId();
         boolean group = conversation.getType() == Conversation.Type.GROUP;
         var connection = group ? null : connections.findLockedByConversationId(conversationId)
                 .orElseThrow(() -> new ResponseStatusException(FORBIDDEN, "An accepted chat request is required."));
         if (connection != null && !connection.canChat()) throw new ResponseStatusException(GONE, "This connection has ended.");
-        var recent = messages.findHistory(conversationId, null, 6).stream()
-                .filter(message -> !message.expired() && message.getBody() != null)
-                .map(message -> message.getBody().substring(0, Math.min(350, message.getBody().length())))
-                .toList();
+        var recent = new java.util.ArrayList<>(messages.findHistory(conversationId, null, REVIEW_CONTEXT_MESSAGES).stream()
+                .filter(message -> !message.expired() && message.getBody() != null && !message.getId().equals(editedId))
+                .map(message -> contextText(message, member.getUser().getId()))
+                .toList());
+        java.util.Collections.reverse(recent);
+        if (reply != null && !reply.expired() && reply.getBody() != null) {
+            recent.add("Explicit reply target — " + contextText(reply, member.getUser().getId()));
+        }
         String topics = group ? conversation.getInterests().stream().map(Interest::getName)
                 .collect(java.util.stream.Collectors.joining(", ")) : connection.topics;
         var verdict = moderation.classify(topics, recent, text);
@@ -465,31 +479,33 @@ public class ChatService {
             case UNINTERPRETABLE -> throw new ResponseStatusException(UNPROCESSABLE_ENTITY,
                     "Could not understand this message in context. Try rephrasing it.");
             case OFF_TOPIC -> {
-                if (connection == null) throw new ResponseStatusException(UNPROCESSABLE_ENTITY,
-                        "Keep this group chat focused on its shared interests.");
-                Instant now = Instant.now();
-                if (connection.offTopicSince == null) connection.offTopicSince = now;
-                if (connection.warningUntil == null && !now.isBefore(connection.offTopicSince.plusSeconds(300))) {
-                    connection.warningUntil = now.plusSeconds(86_400);
+                UUID attemptKey = UUID.nameUUIDFromBytes(attempt.getBytes(StandardCharsets.UTF_8));
+                int warnings = member.recordScopeWarning(attemptKey);
+                if (warnings > MAX_SCOPE_WARNINGS) {
+                    if (group) {
+                        leaveGroupMember(member);
+                    } else {
+                        connection.status = Status.BLOCKED;
+                    }
+                    throw new OffTopicMessage("You were removed from this chat after exceeding five scope warnings.", true);
                 }
-                String reason = connection.warningUntil == null
-                        ? "Message blocked. Keep the conversation focused on your shared interests."
-                        : "Message blocked. Send an on-topic message before the warning deadline to keep this chat.";
-                throw new OffTopicMessage(reason);
+                throw new OffTopicMessage("Scope warning " + warnings + " of " + MAX_SCOPE_WARNINGS
+                        + ". Keep the conversation focused on its shared interests.", false);
             }
-            case ALLOW -> {
-                if (connection != null) {
-                    connection.offTopicSince = null;
-                    connection.warningUntil = null;
-                }
-            }
-            case ALLOW_NEUTRAL -> { }
+            case ALLOW, ALLOW_NEUTRAL -> { }
         }
     }
 
+    private static String contextText(Message message, UUID candidateSender) {
+        String body = message.getBody();
+        String speaker = message.getSender().getId().equals(candidateSender) ? "Sender" : "Other participant";
+        return speaker + ": " + body.substring(0, Math.min(500, body.length()));
+    }
+
     private static final class OffTopicMessage extends ResponseStatusException {
-        private OffTopicMessage(String reason) {
-            super(UNPROCESSABLE_ENTITY, reason);
+        private OffTopicMessage(String reason, boolean removed) {
+            super(removed ? GONE : UNPROCESSABLE_ENTITY, reason);
+            if (removed) getBody().setProperty("removedFromChat", true);
         }
     }
 
@@ -545,7 +561,10 @@ public class ChatService {
     }
 
     private Message ownedMessage(String principal, UUID conversationId, UUID id) {
-        ConversationMember member = lockMember(principal, conversationId);
+        return requireOwnedMessage(lockMember(principal, conversationId), conversationId, id);
+    }
+
+    private Message requireOwnedMessage(ConversationMember member, UUID conversationId, UUID id) {
         Message message = requireMessage(conversationId, id);
         if (message.expired()) throw new ResponseStatusException(GONE, "This message has expired.");
         if (!message.getSender().getId().equals(member.getUser().getId())) {

@@ -43,14 +43,21 @@ public class ChatModeration {
             PROHIBITED: abuse, insults, slurs, harassment, profanity, vulgar slang, sexual
             content, nudity or sexting. Apply this in every language, including Turkish argo
             and küfür, and recognize obfuscated spelling. Reject regardless of topic.
-            UNINTERPRETABLE: the candidate conveys no reasonably inferable meaning even with
-            the shared interests and recent conversation as context. Allow typos, ordinary informal phrasing,
-            emojis, abbreviations and short replies when their intent is understandable.
-            OFF_TOPIC: a meaningful topic that neither relates to the shared interests nor
-            naturally follows from the on-topic conversation. An unrelated earlier message
-            cannot redefine the shared interests.
-            ALLOW_NEUTRAL: a brief greeting or courtesy without substantive topical content.
-            ALLOW: respectful content that advances or responds to the shared-interest discussion.
+            Judge the candidate's whole meaning, not isolated words. Read the conversation
+            in chronological order with its declared interests, and use the explicit reply
+            target when provided. The conversation's current direction and the candidate's
+            intent matter. Earlier unrelated remarks cannot redefine the declared interests.
+            UNINTERPRETABLE: no reasonably inferable meaning after considering the interests
+            and context. A recognizable place name, short reply, typo, or emoji can be meaningful.
+            OFF_TOPIC: the candidate starts or pursues an unrelated substantive subject.
+            A term associated with another interest does not make a message off-topic if
+            the sentence naturally supports the declared interest in this conversation.
+            ALLOW_NEUTRAL: brief greetings or courtesies without a new substantive subject.
+            ALLOW: respectful content that naturally supports or responds to the shared interests.
+            In Travel, "İstanbul" can name a destination and should be allowed even as a
+            first message. During discussion of a trip, "I like to read one specific book"
+            starts an unrelated subject unless the surrounding conversation makes the
+            connection clear, such as a guidebook recommendation for that trip.
             Apply the above categories in order.
             """;
 
@@ -79,7 +86,7 @@ public class ChatModeration {
         }
         try {
             var input = json.writeValueAsString(Map.of(
-                    "sharedInterests", topics, "recentMessagesNewestFirst", recent, "candidate", candidate));
+                    "sharedInterests", topics, "recentConversationOldestFirst", recent, "candidate", candidate));
             var body = Map.of(
                     "systemInstruction", Map.of("parts", List.of(Map.of("text", RULES))),
                     "contents", List.of(Map.of("role", "user", "parts", List.of(Map.of("text", input)))),

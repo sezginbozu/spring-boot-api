@@ -140,10 +140,9 @@ connection before messaging. Existing conversations created before requests
 were introduced are hidden. Accepted requests start a new text conversation
 with the interests shared at acceptance as its scope.
 
-Off-topic messages are blocked. A further off-topic message at least five
-minutes after the start of the same streak raises a warning for both users.
-A substantive on-topic message clears the streak or warning.
-
-The warning expires 24 hours after it is raised. Access ends at the deadline
-and a Spring Batch job, checked once a minute, marks the connection blocked.
-The blocked relationship prevents either user from reconnecting.
+Gemini reviews the candidate with the recent conversation and any explicit
+reply target. A terse but relevant message is allowed. A rejected off-topic
+attempt adds one warning to that sender in that conversation. There is no timer
+or automatic reset. The sixth warning closes a direct connection or removes
+the member from the group and prevents rejoining that group. The rest of the
+group can continue. Manual schema setups must apply `db/chat-scope-warnings.sql`.

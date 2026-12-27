@@ -37,6 +37,23 @@ public class ConversationMember {
     @JoinColumn(name = "last_read_message_id", foreignKey = @ForeignKey(name = "chat_member_last_read_fk"))
     private Message lastReadMessage;
 
+    @Column(nullable = false, columnDefinition = "integer default 0")
+    private int scopeWarnings;
+
+    private UUID lastScopeWarningAttempt;
+
+    public int recordScopeWarning(UUID attempt) {
+        if (!attempt.equals(lastScopeWarningAttempt)) {
+            scopeWarnings++;
+            lastScopeWarningAttempt = attempt;
+        }
+        return scopeWarnings;
+    }
+
+    public boolean exceededScopeWarnings(int limit) {
+        return scopeWarnings > limit;
+    }
+
     protected ConversationMember() {
     }
 
