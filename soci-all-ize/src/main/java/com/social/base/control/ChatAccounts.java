@@ -120,6 +120,12 @@ public class ChatAccounts {
         if (selected.size() != ids.size()) {
             throw new ResponseStatusException(BAD_REQUEST, "One of the selected interests is unavailable.");
         }
+        for (var group : userInterests.findInterestGroups(user.getId())) {
+            if (group.getInterests().stream().noneMatch(interest -> ids.contains(interest.getId()))) {
+                throw new ResponseStatusException(org.springframework.http.HttpStatus.CONFLICT,
+                        "Keep a matching interest or leave the group: " + group.getTitle());
+            }
+        }
         List<UserInterest> existing = userInterests.findLinksWithInterest(user.getId());
         Set<UUID> existingIds = existing.stream()
                 .map(UserInterest::getInterest).map(Interest::getId).collect(toSet());

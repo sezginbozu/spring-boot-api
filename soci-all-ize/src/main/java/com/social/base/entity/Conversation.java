@@ -2,6 +2,8 @@ package com.social.base.entity;
 
 import jakarta.persistence.*;
 import java.time.Instant;
+import java.util.LinkedHashSet;
+import java.util.Set;
 import java.util.UUID;
 
 @Entity
@@ -26,6 +28,16 @@ public class Conversation {
 
     @Column(name = "created_at", nullable = false, updatable = false)
     private Instant createdAt;
+
+    @ManyToMany
+    @JoinTable(name = "chat_conversation_interest",
+            joinColumns = @JoinColumn(name = "conversation_id"),
+            inverseJoinColumns = @JoinColumn(name = "interest_id"))
+    private Set<Interest> interests = new LinkedHashSet<>();
+
+    public Set<Interest> getInterests() {
+        return interests;
+    }
 
     protected Conversation() {
     }

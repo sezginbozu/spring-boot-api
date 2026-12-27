@@ -323,6 +323,37 @@ class SociAllIzeApplicationTests {
 
     @Test
     @Transactional
+    void groupsRequireMatchingInterestsForDiscoveryJoiningAndProfileChanges() {
+        User owner = register("Group owner");
+        User peer = register("Group peer");
+        User newcomer = register("Group newcomer");
+        User outsider = register("Group outsider");
+        UUID interest = accounts.interests().get(0).id();
+        for (User user : List.of(owner, peer, newcomer)) {
+            accounts.updateProfile(user.username(), new ProfileUpdate(user.displayName(), List.of(interest)));
+        }
+        var request = chat.requestConnection(owner.username(), peer.id());
+        UUID direct = chat.decideConnection(peer.username(), request.id(), true).conversationId();
+        var group = chat.createGroup(owner.username(),
+                new com.social.base.entity.dto.ChatPayloads.CreateGroup("Shared interest group", List.of(interest), direct));
+        assertNotEquals(direct, group.id());
+        assertEquals("OWNER", group.myRole().name());
+        assertEquals(2, group.participants().size());
+        assertTrue(chat.discoverGroups(newcomer.username(), "Shared interest group", 0).groups().stream()
+                .anyMatch(item -> item.id().equals(group.id()) && !item.member()));
+        assertTrue(chat.discoverGroups(outsider.username(), "", 0).groups().isEmpty());
+        assertThrows(org.springframework.web.server.ResponseStatusException.class,
+                () -> chat.joinGroup(outsider.username(), group.id()));
+        assertThrows(org.springframework.web.server.ResponseStatusException.class,
+                () -> chat.addMember(owner.username(), group.id(), outsider.id()));
+        assertEquals(3, chat.joinGroup(newcomer.username(), group.id()).participants().size());
+        assertTrue(chat.list(newcomer.username(), 0, 20).stream().anyMatch(item -> item.id().equals(group.id())));
+        assertThrows(org.springframework.web.server.ResponseStatusException.class,
+                () -> accounts.updateProfile(newcomer.username(), new ProfileUpdate(newcomer.displayName(), List.of())));
+    }
+
+    @Test
+    @Transactional
     void nearbyAlertsUseSavedRadiusAndSharedAreas() {
         User caller = register("Caller");
         User peer = register("Nearby");

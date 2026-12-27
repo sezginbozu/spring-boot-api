@@ -48,7 +48,8 @@ class ConversationMemberRepositoryExtImpl implements ConversationMemberRepositor
                 chatConnection.status.eq(ChatConnection.Status.ACCEPTED),
                 chatConnection.warningUntil.isNull().or(chatConnection.warningUntil.gt(Instant.now()))).exists();
         return queries.selectFrom(conversationMember).join(conversationMember.conversation, conversation).fetchJoin()
-                .where(conversationMember.user.id.eq(user), conversationMember.leftAt.isNull(), accepted)
+                .where(conversationMember.user.id.eq(user), conversationMember.leftAt.isNull(),
+                        accepted.or(conversation.type.eq(Conversation.Type.GROUP).and(conversation.interests.isNotEmpty())))
                 .orderBy(activityAt.desc(), conversation.id.desc()).offset(offset).limit(limit).fetch();
     }
 }

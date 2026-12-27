@@ -127,6 +127,28 @@ public class ChatController {
         return chat.decideConnection(name(principal), id, request.accept());
     }
 
+    @GetMapping("/groups")
+    public GroupPage discoverGroups(Principal principal, @RequestParam(defaultValue = "") String search,
+                                    @RequestParam(defaultValue = "0") int page) {
+        return chat.discoverGroups(name(principal), search, page);
+    }
+
+    @PostMapping("/groups")
+    public ConversationSummary createGroup(Principal principal, @RequestBody CreateGroup request) {
+        return chat.createGroup(name(principal), request);
+    }
+
+    @GetMapping("/groups/{id}/candidates")
+    public List<User> groupCandidates(Principal principal, @PathVariable UUID id,
+                                      @RequestParam(defaultValue = "") String search) {
+        return chat.groupCandidates(name(principal), id, search);
+    }
+
+    @PostMapping("/groups/{id}/join")
+    public ConversationSummary joinGroup(Principal principal, @PathVariable UUID id) {
+        return chat.joinGroup(name(principal), id);
+    }
+
     @PostMapping("/conversations")
     public ConversationSummary create(Principal principal, @RequestBody CreateConversation request) {
         return chat.create(name(principal), request);

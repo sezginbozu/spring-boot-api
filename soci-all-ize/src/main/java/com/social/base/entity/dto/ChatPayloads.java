@@ -49,7 +49,10 @@ public final class ChatPayloads {
 
     public record CreateConversation(Conversation.Type type, String title, List<UUID> participantIds) {}
     public record ConversationSummary(UUID id, Conversation.Type type, String title, List<User> participants,
-                                      ConversationMember.Role myRole, List<UUID> managerIds, TextMessage lastMessage, boolean unread) {}
+                                      ConversationMember.Role myRole, List<UUID> managerIds, TextMessage lastMessage, boolean unread, List<InterestView> interests) {}
+    public record CreateGroup(String title, List<UUID> interestIds, UUID sourceConversationId) {}
+    public record GroupView(UUID id, String title, List<InterestView> interests, boolean member) {}
+    public record GroupPage(List<GroupView> groups, boolean more) {}
     public record TitleChange(String title) {}
     public record AddMember(UUID userId) {}
     public record MarkRead(UUID messageId) {}

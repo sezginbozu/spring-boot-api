@@ -55,4 +55,16 @@ public interface ChatUserRepository extends JpaRepository<ChatUser, UUID> {
             order by u.displayName, u.id
             """)
     List<ChatUser> searchOtherUsers(@Param("caller") UUID caller, @Param("term") String term, Pageable page);
+
+    @Query("""
+            select u from ChatUser u
+            where (:search = '' or locate(lower(:search), lower(u.username)) > 0
+                                 or locate(lower(:search), lower(u.displayName)) > 0)
+              and exists (select link from UserInterest link where link.user = u and link.interest.id in :interests)
+              and not exists (select m from ConversationMember m where m.conversation.id = :groupId
+                               and m.user = u and m.leftAt is null)
+            order by u.displayName, u.id
+            """)
+    List<ChatUser> searchGroupCandidates(@Param("groupId") UUID groupId, @Param("search") String search,
+                                        @Param("interests") List<UUID> interests, Pageable page);
 }

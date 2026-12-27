@@ -1,6 +1,7 @@
 package com.social.base.boundry.repo;
 
 import com.social.base.entity.Interest;
+import com.social.base.entity.Conversation;
 import com.social.base.entity.UserInterest;
 import com.social.base.boundry.ext.UserInterestRepositoryExt;
 import org.springframework.data.jpa.repository.JpaRepository;
@@ -21,4 +22,9 @@ public interface UserInterestRepository extends JpaRepository<UserInterest, UUID
             where link.user.id = :userId order by interest.name, interest.id
             """)
     List<Interest> findProfileInterests(@Param("userId") UUID userId);
+    @Query("""
+            select distinct c from ConversationMember m join m.conversation c join fetch c.interests
+            where m.user.id = :userId and m.leftAt is null
+            """)
+    List<Conversation> findInterestGroups(@Param("userId") UUID userId);
 }
