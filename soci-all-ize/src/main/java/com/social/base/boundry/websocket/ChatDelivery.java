@@ -2,6 +2,7 @@ package com.social.base.boundry.websocket;
 
 import com.social.base.control.ChatService;
 import com.social.base.control.event.MessageChanged;
+import com.social.base.control.event.GroupMemberAdded;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.ObjectProvider;
@@ -32,6 +33,20 @@ public class ChatDelivery {
             }
         } catch (RuntimeException error) {
             log.warn("Live delivery failed for committed chat message {}", event.id(), error);
+        }
+    }
+
+    @TransactionalEventListener
+    public void afterCommit(GroupMemberAdded event) {
+        try {
+            var broker = rabbit.getIfAvailable();
+            if (broker == null) {
+                socket.deliverGroupAdded(chat.groupNotificationRecipient(event), event);
+            } else {
+                broker.publish(event);
+            }
+        } catch (RuntimeException error) {
+            log.warn("Live group notification failed for group {}", event.conversationId(), error);
         }
     }
 }

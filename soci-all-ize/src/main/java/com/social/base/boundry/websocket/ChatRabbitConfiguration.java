@@ -1,6 +1,7 @@
 package com.social.base.boundry.websocket;
 
 import com.social.base.control.ChatService;
+import com.social.base.control.event.GroupMemberAdded;
 import org.springframework.amqp.core.AnonymousQueue;
 import org.springframework.amqp.core.Binding;
 import org.springframework.amqp.core.BindingBuilder;
@@ -46,8 +47,19 @@ public class ChatRabbitConfiguration {
         rabbit.convertAndSend(EXCHANGE, "", messageId.toString());
     }
 
+    void publish(GroupMemberAdded event) {
+        rabbit.convertAndSend(EXCHANGE, "", "group-added:" + event.conversationId() + ":" + event.userId());
+    }
+
     @RabbitListener(queues = "#{chatLiveQueue.name}", ackMode = "AUTO")
-    public void receive(String messageId) {
-        socket.deliver(chat.delivery(UUID.fromString(messageId)));
+    public void receive(String payload) {
+        if (payload.startsWith("group-added:")) {
+            var fields = payload.split(":", -1);
+            if (fields.length != 3) return;
+            var event = new GroupMemberAdded(UUID.fromString(fields[1]), UUID.fromString(fields[2]));
+            socket.deliverGroupAdded(chat.groupNotificationRecipient(event), event);
+        } else {
+            socket.deliver(chat.delivery(UUID.fromString(payload)));
+        }
     }
 }

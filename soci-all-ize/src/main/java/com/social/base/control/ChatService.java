@@ -13,6 +13,7 @@ import com.social.base.boundry.repo.ConversationMemberRepository;
 import com.social.base.boundry.repo.ConversationRepository;
 import com.social.base.boundry.repo.MessageRepository;
 import com.social.base.control.event.MessageChanged;
+import com.social.base.control.event.GroupMemberAdded;
 import com.social.base.control.event.ConversationMemberLeft;
 import com.social.base.control.mapper.ChatMapper;
 import com.social.base.entity.ChatUser;
@@ -214,6 +215,7 @@ public class ChatService {
         for (var person : people) {
             if (!person.getId().equals(creator.getId())) {
                 memberships.save(new ConversationMember(group, person, ConversationMember.Role.MEMBER));
+                events.publishEvent(new GroupMemberAdded(group.getId(), person.getId()));
             }
         }
         return summary(owner);
@@ -392,6 +394,7 @@ public class ChatService {
             return summary(manager);
         }
         enroll(manager.getConversation(), user, existing);
+        events.publishEvent(new GroupMemberAdded(conversationId, userId));
         return summary(manager);
     }
 
@@ -430,6 +433,14 @@ public class ChatService {
         var recipients = activeMembers(message.getConversation().getId()).stream()
                 .map(member -> member.getUser().getUsername()).toList();
         return new Delivery(recipients, mapper.messageView(message));
+    }
+
+    @Transactional(readOnly = true, propagation = Propagation.REQUIRES_NEW)
+    public String groupNotificationRecipient(GroupMemberAdded event) {
+        var member = membership(event.conversationId(), event.userId());
+        if (member == null || member.getLeftAt() != null
+                || member.getConversation().getType() != Conversation.Type.GROUP) return null;
+        return member.getUser().getUsername();
     }
 
     private void review(Conversation conversation, String text) {

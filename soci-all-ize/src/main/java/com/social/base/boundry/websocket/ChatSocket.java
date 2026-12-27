@@ -1,6 +1,8 @@
 package com.social.base.boundry.websocket;
 
 import com.social.base.config.ChatAuthenticationConfiguration;
+import com.social.base.control.event.GroupMemberAdded;
+import java.util.Map;
 import com.social.base.entity.dto.ChatPayloads;
 import java.io.IOException;
 import java.util.Objects;
@@ -80,6 +82,15 @@ public class ChatSocket extends TextWebSocketHandler {
                 .filter(Objects::nonNull)
                 .flatMap(sessions -> sessions.values().stream())
                 .forEachOrdered(session -> send(session, payload));
+    }
+
+    void deliverGroupAdded(String recipient, GroupMemberAdded event) {
+        if (recipient == null) return;
+        var sessions = sockets.get(recipient);
+        if (sessions == null) return;
+        var payload = new TextMessage(json.writeValueAsString(Map.of(
+                "type", "group-added", "conversationId", event.conversationId())));
+        sessions.values().forEach(session -> send(session, payload));
     }
 
     private void send(WebSocketSession session, TextMessage payload) {
