@@ -44,6 +44,20 @@ Chat and audio WebSockets accept both `http://localhost:4200` and
 of trusted origins. The development proxy forwards `/api/chat/**` and
 `/ws/chat` to Spring Boot.
 
+If messages save but the header stays on **Reconnecting**, check the
+`/ws/chat` request in the browser's Network tab. A successful upgrade returns
+101. For a 403, check the signed-in session, privacy acceptance and exact
+browser origin. An IntelliJ VM option overrides the environment variable.
+For local desktop and phone testing, replace any LAN-only option with the
+following line, substituting your computer's LAN address.
+
+```text
+-Dapp.chat.allowed-origin=https://192.168.1.6:4200,https://localhost:4200,http://localhost:4200
+```
+
+Restart Spring Boot and refresh both browsers. For localhost alone, remove
+the override and use the defaults.
+
 ## Endpoints
 
 Paths in the table are relative to `/api/chat` except the WebSocket.
