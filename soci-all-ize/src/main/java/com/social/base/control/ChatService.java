@@ -4,7 +4,6 @@ import com.social.base.boundry.repo.ChatUserRepository;
 import com.social.base.boundry.repo.ChatConnectionRepository;
 import com.social.base.entity.ChatConnection;
 import com.social.base.entity.ChatConnection.Status;
-import java.time.Instant;
 import com.social.base.boundry.repo.ConversationMemberRepository;
 import com.social.base.boundry.repo.ConversationRepository;
 import com.social.base.boundry.repo.MessageRepository;
@@ -41,12 +40,11 @@ public class ChatService {
     private final ApplicationEventPublisher events;
     private final ChatAccounts accounts;
     private final ChatConnectionRepository connections;
-    private final ChatModeration moderation;
 
     public ChatService(ChatMapper mapper, ChatUserRepository users, ConversationRepository conversations,
                        ConversationMemberRepository memberships, MessageRepository messages,
                        ApplicationEventPublisher events, ChatAccounts accounts,
-                       ChatConnectionRepository connections, ChatModeration moderation) {
+                       ChatConnectionRepository connections) {
         this.mapper = mapper;
         this.users = users;
         this.conversations = conversations;
@@ -55,7 +53,6 @@ public class ChatService {
         this.events = events;
         this.accounts = accounts;
         this.connections = connections;
-        this.moderation = moderation;
     }
 
     @Transactional(readOnly = true)
@@ -98,7 +95,7 @@ public class ChatService {
         lockPair(caller, recipient);
         var existing = connections.findById(pair(caller, recipient)).orElse(null);
         if (existing != null) {
-            if (existing.statusAt(Instant.now()) == Status.BLOCKED || existing.status == Status.DECLINED) {
+            if (existing.status == Status.BLOCKED || existing.status == Status.DECLINED) {
                 throw new ResponseStatusException(CONFLICT, "This connection is unavailable.");
             }
             return connectionView(existing, caller);
@@ -113,7 +110,7 @@ public class ChatService {
         ChatUser caller = accounts.account(principal);
         var connection = connections.findLockedByRecipientAndId(caller.getId(), id)
                 .orElseThrow(() -> new ResponseStatusException(NOT_FOUND, "Request not found."));
-        if (connection.statusAt(Instant.now()) != Status.PENDING) return connectionView(connection, caller.getId());
+        if (connection.status != Status.PENDING) return connectionView(connection, caller.getId());
         if (!accept) {
             connection.status = Status.DECLINED;
         } else {
@@ -145,10 +142,10 @@ public class ChatService {
 
     private ConnectionView connectionView(ChatConnection connection, UUID caller) {
         boolean incoming = caller.equals(connection.recipient);
-        Status status = connection.statusAt(Instant.now());
+        Status status = connection.status;
         return new ConnectionView(connection.id, mapper.userView(requireUser(incoming ? connection.requester : connection.recipient)),
                 incoming, status.name(), status == Status.ACCEPTED ? connection.conversationId : null,
-                status == Status.ACCEPTED ? connection.topics : null, connection.warningUntil);
+                status == Status.ACCEPTED ? connection.topics : null);
     }
 
     private static String pair(UUID first, UUID second) {
@@ -192,7 +189,7 @@ public class ChatService {
         return new History(rows.stream().limit(pageSize).map(mapper::messageView).toList(), next);
     }
 
-    @Transactional(noRollbackFor = OffTopicWarning.class)
+    @Transactional
     public TextMessage send(String principal, UUID conversationId, SendMessage request) {
         String text = messageText(request.text());
         if (request.clientMessageId() == null) {
@@ -212,14 +209,13 @@ public class ChatService {
         }
         Message reply = request.replyToId() == null ? null : requireMessage(conversationId, request.replyToId());
         if (reply != null && reply.expired()) throw new ResponseStatusException(GONE, "The original message has expired.");
-        review(conversationId, text);
         var message = new Message(member.getConversation(), member.getUser(), request.clientMessageId(), text, reply);
         messages.save(message);
         events.publishEvent(new MessageChanged(message.getId()));
         return mapper.messageView(message);
     }
 
-    @Transactional(noRollbackFor = OffTopicWarning.class)
+    @Transactional
     public TextMessage edit(String principal, UUID conversationId, UUID messageId, String text) {
         String validText = messageText(text);
         Message message = ownedMessage(principal, conversationId, messageId);
@@ -227,7 +223,6 @@ public class ChatService {
             throw new ResponseStatusException(CONFLICT, "This message was deleted.");
         }
         if (!message.getBody().equals(validText)) {
-            review(conversationId, validText);
             message.edit(validText);
             events.publishEvent(new MessageChanged(messageId));
         }
@@ -320,35 +315,6 @@ public class ChatService {
         var recipients = activeMembers(message.getConversation().getId()).stream()
                 .map(member -> member.getUser().getUsername()).toList();
         return new Delivery(recipients, mapper.messageView(message));
-    }
-
-    private void review(UUID conversationId, String text) {
-        var connection = connections.findLockedByConversationId(conversationId)
-                .orElseThrow(() -> new ResponseStatusException(FORBIDDEN, "An accepted chat request is required."));
-        if (!connection.canChat()) throw new ResponseStatusException(GONE, "This connection has ended.");
-        var recent = messages.findHistory(conversationId, null, 6).stream()
-                .filter(message -> !message.expired() && message.getBody() != null)
-                .map(message -> message.getBody().substring(0, Math.min(350, message.getBody().length())))
-                .toList();
-        var verdict = moderation.classify(connection.topics, recent, text);
-        if (!connection.canChat()) throw new ResponseStatusException(GONE, "This connection has ended.");
-        switch (verdict) {
-            case CONTACT_DETAILS -> throw new ResponseStatusException(UNPROCESSABLE_ENTITY,
-                    "Keep contact details and social handles out of chat.");
-            case PROHIBITED -> throw new ResponseStatusException(UNPROCESSABLE_ENTITY,
-                    "This message could not be sent. Keep the conversation respectful and nonsexual.");
-            case OFF_TOPIC -> {
-                if (connection.warningUntil == null) connection.warningUntil = Instant.now().plusSeconds(86_400);
-                throw new OffTopicWarning();
-            }
-            case ALLOW -> connection.warningUntil = null;
-        }
-    }
-
-    private static final class OffTopicWarning extends ResponseStatusException {
-        private OffTopicWarning() {
-            super(UNPROCESSABLE_ENTITY, "Message blocked. Return to your shared interests within 24 hours of the first warning to keep this chat.");
-        }
     }
 
     private ChatUser requireUser(UUID userId) {

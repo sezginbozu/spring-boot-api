@@ -16,7 +16,4 @@ public interface ChatConnectionRepository extends JpaRepository<ChatConnection, 
 
     @Lock(LockModeType.PESSIMISTIC_WRITE)
     Optional<ChatConnection> findLockedByRecipientAndId(UUID recipient, String id);
-
-    @Lock(LockModeType.PESSIMISTIC_WRITE)
-    Optional<ChatConnection> findLockedByConversationId(UUID conversationId);
 }
