@@ -1,6 +1,8 @@
 package com.social.base.config;
 
 import com.social.base.control.ChatAccounts;
+import jakarta.servlet.DispatcherType;
+import jakarta.servlet.RequestDispatcher;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
@@ -80,7 +82,11 @@ public class ChatAuthenticationConfiguration {
     @Bean
     @Order(3)
     SecurityFilterChain otherEndpoints(HttpSecurity http) throws Exception {
-        return http.authorizeHttpRequests(auth -> auth.anyRequest().authenticated())
+        return http.authorizeHttpRequests(auth -> auth
+                        .requestMatchers(request -> request.getDispatcherType() == DispatcherType.ERROR
+                                && request.getAttribute(RequestDispatcher.ERROR_REQUEST_URI) instanceof String path
+                                && path.startsWith(request.getContextPath() + "/api/chat/")).permitAll()
+                        .anyRequest().authenticated())
                 .httpBasic(org.springframework.security.config.Customizer.withDefaults()).build();
     }
 }
