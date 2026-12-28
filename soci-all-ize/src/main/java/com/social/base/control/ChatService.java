@@ -284,7 +284,15 @@ public class ChatService {
 
     @Transactional(readOnly = true)
     public boolean isActiveMember(String principal, UUID conversationId) {
-        return false; // Calls are disabled for text-only connections.
+        requireMembership(conversationId, accounts.account(principal).getId());
+        return true;
+    }
+
+    @Transactional(readOnly = true)
+    public List<String> callInvitees(String principal, UUID conversationId) {
+        requireMembership(conversationId, accounts.account(principal).getId());
+        return activeMembers(conversationId).stream().map(member -> member.getUser().getUsername())
+                .filter(username -> !username.equals(principal)).limit(31).toList();
     }
 
     @Transactional(readOnly = true)
@@ -315,7 +323,7 @@ public class ChatService {
         if (prior.isPresent()) {
             if (prior.get().expired()) throw new ResponseStatusException(GONE, "This message has expired.");
             TextMessage previous = mapper.messageView(prior.get());
-            if (!Objects.equals(previous.replyToId(), request.replyToId())
+            if (previous.attachmentKind() != null || !Objects.equals(previous.replyToId(), request.replyToId())
                     || (previous.editedAt() == null && previous.deletedAt() == null && !Objects.equals(previous.text(), text))) {
                 throw new ResponseStatusException(CONFLICT, "Client message ID is already in use.");
             }
@@ -330,6 +338,48 @@ public class ChatService {
         return mapper.messageView(message);
     }
 
+    @Transactional
+    public TextMessage sendAttachment(String principal, UUID conversationId, SendAttachment request) {
+        if (request.clientMessageId() == null || !("IMAGE".equals(request.kind()) || "VIDEO".equals(request.kind()))) {
+            throw new ResponseStatusException(BAD_REQUEST, "Provide a valid attachment ID and type.");
+        }
+        var member = lockMember(principal, conversationId);
+        var prior = messages.findByConversation_IdAndSender_IdAndClientMessageId(
+                conversationId, member.getUser().getId(), request.clientMessageId());
+        if (prior.isPresent()) {
+            var saved = prior.get();
+            if (saved.expired() || saved.getDeletedAt() != null) throw new ResponseStatusException(GONE, "Attachment expired.");
+            if (!request.kind().equals(saved.getAttachmentKind())) {
+                throw new ResponseStatusException(CONFLICT, "Client message ID is already in use.");
+            }
+            return mapper.messageView(saved);
+        }
+        var message = messages.save(Message.attachment(member.getConversation(), member.getUser(),
+                request.clientMessageId(), request.kind()));
+        events.publishEvent(new MessageChanged(message.getId()));
+        return mapper.messageView(message);
+    }
+
+    public record AttachmentRoute(String recipient, UUID senderId, UUID clientMessageId) {}
+
+    @Transactional(readOnly = true)
+    public AttachmentRoute attachmentRoute(String principal, UUID conversationId, UUID messageId, AttachmentSignal signal) {
+        UUID caller = accounts.account(principal).getId();
+        requireMembership(conversationId, caller);
+        var message = requireMessage(conversationId, messageId);
+        if (message.getAttachmentKind() == null || message.expired() || message.getDeletedAt() != null) {
+            throw new ResponseStatusException(GONE, "This attachment is unavailable.");
+        }
+        UUID owner = message.getSender().getId();
+        boolean valid = signal.transferId() != null && signal.recipientId() != null && signal.sdp() != null
+                && signal.sdp().length() <= 32768 && signal.sdp().startsWith("v=0")
+                && (("offer".equals(signal.type()) && !caller.equals(owner) && owner.equals(signal.recipientId()))
+                    || ("answer".equals(signal.type()) && caller.equals(owner) && !owner.equals(signal.recipientId())));
+        if (!valid) throw new ResponseStatusException(BAD_REQUEST, "Invalid attachment signal.");
+        var recipient = requireMembership(conversationId, signal.recipientId()).getUser();
+        return new AttachmentRoute(recipient.getUsername(), caller, message.getClientMessageId());
+    }
+
     @Transactional(noRollbackFor = OffTopicMessage.class)
     public TextMessage edit(String principal, UUID conversationId, UUID messageId, String text) {
         String validText = messageText(text);
@@ -338,6 +388,7 @@ public class ChatService {
         if (message.getDeletedAt() != null) {
             throw new ResponseStatusException(CONFLICT, "This message was deleted.");
         }
+        if (message.getAttachmentKind() != null) throw new ResponseStatusException(CONFLICT, "Attachments cannot be edited.");
         if (!message.getBody().equals(validText)) {
             review(member, validText, "edit:" + messageId + ":" + validText, message.getReplyTo(), messageId);
             message.edit(validText);

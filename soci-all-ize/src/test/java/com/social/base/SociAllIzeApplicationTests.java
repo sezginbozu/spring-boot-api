@@ -218,8 +218,53 @@ class SociAllIzeApplicationTests {
         entities.clear();
         assertFalse(chat.history(recipient.username(), conversation, null, 25).messages().stream()
                 .anyMatch(message -> message.id().equals(first.id())));
-        retention.purgeExpiredBodies();
-        assertNull(jdbc.queryForObject("SELECT body FROM chat_message WHERE id = ?", String.class, first.id()));
+        retention.purgeExpiredMessages(retention.cutoff());
+        assertEquals(0, jdbc.queryForObject("SELECT count(*) FROM chat_message WHERE id = ?", Integer.class, first.id()));
+        assertNull(jdbc.queryForObject("SELECT reply_to_id FROM chat_message WHERE id = ?", UUID.class, second.id()));
+    }
+
+    @Autowired
+    @org.springframework.beans.factory.annotation.Qualifier("chatMessageRetentionJob")
+    private org.springframework.batch.core.job.Job retentionJob;
+
+    @Autowired
+    private org.springframework.batch.core.launch.JobOperator jobOperator;
+
+    @Test
+    void launchesRetentionAsASpringBatchJob() throws Exception {
+        var params = new org.springframework.batch.core.job.parameters.JobParametersBuilder()
+                .addString("cutoff", retention.cutoff().toString()).toJobParameters();
+        var execution = jobOperator.start(retentionJob, params);
+        assertEquals(org.springframework.batch.core.BatchStatus.COMPLETED, execution.getStatus());
+    }
+
+    @Test
+    @Transactional
+    void attachmentSignalingIsLimitedToCurrentMembersAndStoresOnlyMetadata() {
+        User sender = register("Attachment owner");
+        User recipient = register("Attachment recipient");
+        User outsider = register("Attachment outsider");
+        UUID interest = accounts.interests().get(0).id();
+        for (User user : List.of(sender, recipient, outsider)) {
+            accounts.updateProfile(user.username(), new ProfileUpdate(user.displayName(), List.of(interest)));
+        }
+        UUID conversation = chat.createGroup(sender.username(),
+                new com.social.base.entity.dto.ChatPayloads.CreateGroup("Attachment test", List.of(interest), null)).id();
+        chat.joinGroup(recipient.username(), conversation);
+        var request = new com.social.base.entity.dto.ChatPayloads.SendAttachment(UUID.randomUUID(), "IMAGE");
+        var attachment = chat.sendAttachment(sender.username(), conversation, request);
+        assertEquals(attachment.id(), chat.sendAttachment(sender.username(), conversation, request).id());
+        assertNull(attachment.text());
+        assertEquals("IMAGE", attachment.attachmentKind());
+        assertTrue(chat.isActiveMember(recipient.username(), conversation));
+        var offer = new com.social.base.entity.dto.ChatPayloads.AttachmentSignal(UUID.randomUUID(), sender.id(),
+                "offer", "v=0");
+        assertEquals(sender.username(), chat.attachmentRoute(recipient.username(), conversation, attachment.id(), offer).recipient());
+        assertThrows(org.springframework.web.server.ResponseStatusException.class,
+                () -> chat.attachmentRoute(outsider.username(), conversation, attachment.id(), offer));
+        chat.delete(sender.username(), conversation, attachment.id());
+        assertThrows(org.springframework.web.server.ResponseStatusException.class,
+                () -> chat.attachmentRoute(recipient.username(), conversation, attachment.id(), offer));
     }
 
     @Test

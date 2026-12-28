@@ -27,17 +27,17 @@ import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.ObjectMapper;
 
 @Configuration(proxyBeanMethods = false)
-@ConditionalOnProperty(name = "app.chat.calls.enabled", havingValue = "true", matchIfMissing = false)
+@ConditionalOnProperty(name = "app.chat.calls.enabled", havingValue = "true", matchIfMissing = true)
 public class LiveAudioConfiguration {
     @Bean
     RoomSocket liveAudioRoomSocket(
-            ChatService chat, SessionRepository<?> sessions, ObjectMapper json,
+            ChatService chat, ChatSocket notifications, SessionRepository<?> sessions, ObjectMapper json,
             @Value("${app.chat.audio.ice-servers:[]}") String iceServers) {
         JsonNode servers = json.readTree(iceServers);
         if (!servers.isArray()) {
             throw new IllegalArgumentException("app.chat.audio.ice-servers must be a JSON array");
         }
-        return new RoomSocket(chat, sessions, json, servers);
+        return new RoomSocket(chat, notifications, sessions, json, servers);
     }
 
     @Bean
@@ -52,6 +52,7 @@ public class LiveAudioConfiguration {
     static final class RoomSocket extends TextWebSocketHandler {
         private static final int MAX_MEMBERS = 32;
         private final ChatService chat;
+        private final ChatSocket notifications;
         private final SessionRepository<?> sessions;
         private final ObjectMapper json;
         private final JsonNode iceServers;
@@ -68,8 +69,9 @@ public class LiveAudioConfiguration {
             }
         }
 
-        RoomSocket(ChatService chat, SessionRepository<?> sessions, ObjectMapper json, JsonNode iceServers) {
+        RoomSocket(ChatService chat, ChatSocket notifications, SessionRepository<?> sessions, ObjectMapper json, JsonNode iceServers) {
             this.chat = chat;
+            this.notifications = notifications;
             this.sessions = sessions;
             this.json = json;
             this.iceServers = iceServers;
@@ -115,6 +117,16 @@ public class LiveAudioConfiguration {
             members.put(member.id(), member);
             var joined = frame(Map.of("type", "joined", "member", member.identity()));
             existing.forEach(peer -> send(peer, joined));
+            if (existing.isEmpty()) {
+                String requested = UriComponentsBuilder.fromUri(socket.getUri()).build().getQueryParams().getFirst("mode");
+                String mode = "video".equals(requested) ? "video" : "audio";
+                try {
+                    chat.callInvitees(member.username(), room)
+                            .forEach(recipient -> notifications.deliverCallInvite(recipient, room, member.username(), mode));
+                } catch (org.springframework.web.server.ResponseStatusException denied) {
+                    disconnect(member, CloseStatus.POLICY_VIOLATION);
+                }
+            }
         }
 
         @Override

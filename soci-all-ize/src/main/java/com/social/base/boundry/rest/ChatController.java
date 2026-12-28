@@ -3,6 +3,7 @@ package com.social.base.boundry.rest;
 import com.social.base.boundry.websocket.ChatSocket;
 import com.social.base.control.ChatAccounts;
 import com.social.base.control.ChatService;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.http.CacheControl;
 import org.springframework.http.ProblemDetail;
@@ -14,6 +15,7 @@ import tools.jackson.databind.ObjectMapper;
 
 import java.security.Principal;
 import java.util.List;
+import java.util.Map;
 import java.util.UUID;
 
 import static com.social.base.entity.dto.ChatPayloads.*;
@@ -58,9 +60,12 @@ public class ChatController {
     public record PrivacyStatus(int version, boolean accepted, boolean callsEnabled) {}
     public record PrivacyAcceptance(int version) {}
 
+    @Value("${app.chat.calls.enabled:true}")
+    private boolean callsEnabled;
+
     @GetMapping("/privacy")
     public PrivacyStatus privacy(Principal principal) {
-        return new PrivacyStatus(ChatAccounts.PRIVACY_VERSION, accounts.hasAcceptedPrivacy(name(principal)), false);
+        return new PrivacyStatus(ChatAccounts.PRIVACY_VERSION, accounts.hasAcceptedPrivacy(name(principal)), callsEnabled);
     }
 
     @PutMapping("/privacy")
@@ -220,6 +225,30 @@ public class ChatController {
     @PostMapping("/conversations/{id}/messages")
     public TextMessage send(Principal principal, @PathVariable UUID id, @RequestBody SendMessage request) {
         return chat.send(name(principal), id, request);
+    }
+
+    @PostMapping("/conversations/{id}/attachments")
+    public TextMessage attach(Principal principal, @PathVariable UUID id, @RequestBody SendAttachment request) {
+        return chat.sendAttachment(name(principal), id, request);
+    }
+
+    @PostMapping("/conversations/{id}/attachments/{messageId}/signal")
+    @ResponseStatus(NO_CONTENT)
+    public void attachmentSignal(Principal principal, @PathVariable UUID id, @PathVariable UUID messageId,
+                                 @RequestBody AttachmentSignal request) {
+        var route = chat.attachmentRoute(name(principal), id, messageId, request);
+        socket.relayToUser(route.recipient(), Map.of(
+                "type", "attachment-signal", "conversationId", id, "messageId", messageId,
+                "transferId", request.transferId(), "senderId", route.senderId(), "clientMessageId", route.clientMessageId(),
+                "description", Map.of("type", request.type(), "sdp", request.sdp())));
+    }
+
+    @Value("${app.chat.audio.ice-servers:[]}")
+    private String iceServers;
+
+    @GetMapping("/attachments/ice")
+    public tools.jackson.databind.JsonNode attachmentIce() {
+        return objectMapper.readTree(iceServers);
     }
 
     @PatchMapping("/conversations/{id}/messages/{messageId}")

@@ -27,6 +27,8 @@ public class ChatModeration {
     private static final Pattern CONTACT = Pattern.compile(
             "(?iu)(?:https?://|www\\.|[\\w.+-]+@[\\w.-]+\\.[a-z]{2,}|@[\\p{L}\\d_.-]+|(?:\\+?\\d[\\s().-]*){7,}"
                     + "|(?:wa\\.me|t\\.me|instagram\\.com|facebook\\.com|fb\\.me|x\\.com|twitter\\.com|discord\\.gg)\\b)");
+    private static final Pattern PUBLIC_VIDEO = Pattern.compile(
+            "https://www[.]youtube[.]com/watch[?]v=[A-Za-z0-9_-]{11}|https://www[.]instagram[.]com/(?:reel|p)/[A-Za-z0-9_-]{1,32}/");
     private static final Pattern PROFANITY = Pattern.compile(
             "(?iu)(?<![\\p{L}\\p{N}])(?:fuck(?:s|ed|er|ers|ing)?|motherfuck(?:er|ers|ing)|"
                     + "shit(?:ty)?|bitch(?:es)?|amk|aq|siktir|sikeyim|orospu|piç)(?![\\p{L}\\p{N}])");
@@ -78,6 +80,7 @@ public class ChatModeration {
 
     public Verdict classify(String topics, List<String> recent, String candidate) {
         String normalized = Normalizer.normalize(candidate, Normalizer.Form.NFKC).replaceAll("\\p{Cf}", "");
+        if (PUBLIC_VIDEO.matcher(normalized).matches()) return Verdict.ALLOW_NEUTRAL;
         if (CONTACT.matcher(normalized).find()) return Verdict.CONTACT_DETAILS;
         if (PROFANITY.matcher(normalized).find()) return Verdict.PROHIBITED;
         if (apiKey.isEmpty()) {

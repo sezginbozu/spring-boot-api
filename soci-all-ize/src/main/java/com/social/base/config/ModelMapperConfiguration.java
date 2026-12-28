@@ -29,7 +29,8 @@ public class ModelMapperConfiguration {
             return new TextMessage(message.getId(), message.getConversation().getId(), message.getSender().getId(),
                     message.getClientMessageId(), message.getDeletedAt() == null && !message.expired() ? message.getBody() : null,
                     message.getReplyTo() == null ? null : message.getReplyTo().getId(),
-                    message.getSentAt(), message.getEditedAt(), message.getDeletedAt());
+                    message.getSentAt(), message.getEditedAt(), message.getDeletedAt(),
+                    message.getDeletedAt() == null && !message.expired() ? message.getAttachmentKind() : null);
         }, Message.class, TextMessage.class);
         return mapper;
     }

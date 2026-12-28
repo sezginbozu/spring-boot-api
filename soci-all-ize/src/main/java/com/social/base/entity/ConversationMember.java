@@ -7,7 +7,8 @@ import java.util.UUID;
 @Entity
 @Table(name = "chat_conversation_member",
         uniqueConstraints = @UniqueConstraint(name = "chat_member_pair_uq", columnNames = {"conversation_id", "user_id"}),
-        indexes = @Index(name = "chat_member_user_idx", columnList = "user_id, left_at"))
+        indexes = { @Index(name = "chat_member_user_idx", columnList = "user_id, left_at"),
+                @Index(name = "chat_member_read_marker_idx", columnList = "last_read_message_id") })
 public class ConversationMember {
     public enum Role { OWNER, ADMIN, MEMBER }
 

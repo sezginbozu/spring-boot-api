@@ -10,7 +10,9 @@ import java.util.UUID;
 @Table(name = "chat_message",
         uniqueConstraints = @UniqueConstraint(name = "chat_message_client_uq",
                 columnNames = {"conversation_id", "sender_id", "client_message_id"}),
-        indexes = @Index(name = "chat_message_history_idx", columnList = "conversation_id, sent_at, id"))
+        indexes = { @Index(name = "chat_message_history_idx", columnList = "conversation_id, sent_at, id"),
+                @Index(name = "chat_message_retention_idx", columnList = "sent_at, id"),
+                @Index(name = "chat_message_reply_idx", columnList = "reply_to_id") })
 public class Message {
     public enum Kind { TEXT }
 
@@ -40,6 +42,9 @@ public class Message {
     @Column(columnDefinition = "text")
     private String body;
 
+    @Column(name = "attachment_kind", length = 5)
+    private String attachmentKind;
+
     @ManyToOne(fetch = FetchType.LAZY)
     @JoinColumn(name = "reply_to_id")
     private Message replyTo;
@@ -64,6 +69,16 @@ public class Message {
         this.body = body;
         this.replyTo = replyTo;
         this.sentAt = Instant.now().truncatedTo(ChronoUnit.MICROS);
+    }
+
+    public static Message attachment(Conversation conversation, ChatUser sender, UUID clientMessageId, String kind) {
+        var message = new Message(conversation, sender, clientMessageId, null, null);
+        message.attachmentKind = kind;
+        return message;
+    }
+
+    public String getAttachmentKind() {
+        return attachmentKind;
     }
 
     public UUID getId() {

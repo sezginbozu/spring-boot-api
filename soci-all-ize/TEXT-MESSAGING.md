@@ -146,3 +146,23 @@ attempt adds one warning to that sender in that conversation. There is no timer
 or automatic reset. The sixth warning closes a direct connection or removes
 the member from the group and prevents rejoining that group. The rest of the
 group can continue. Manual schema setups must apply `db/chat-scope-warnings.sql`.
+
+
+## Translation, attachments and calls
+
+Outgoing translation uses the existing `GEMINI_API_KEY` and `GEMINI_CHAT_MODEL`.
+The translated text goes through ordinary message review. Only canonical standalone
+YouTube video links and Instagram post or reel links are allowed as public media.
+
+Attachments use the ordinary live chat stream for metadata and WebRTC signaling.
+PostgreSQL stores the attachment kind and the existing message and client IDs.
+The sending device must be online to serve a new download. Set
+`APP_CHAT_AUDIO_ICE_SERVERS` to a JSON array of ICE servers for transfers and calls
+across networks. A TURN relay, if configured, carries encrypted transient traffic.
+Calls are enabled by default. `APP_CHAT_CALLS_ENABLED=false` disables authenticated
+call rooms. The legacy demo socket is controlled by `APP_RTC_DEMO_ENABLED`.
+
+The Spring Batch retention job runs at 00:00 Europe/Istanbul. It removes messages
+at least seven days old in pages, clearing references from replies and read markers.
+Use `APP_CHAT_RETENTION_ZONE` and `APP_CHAT_RETENTION_CRON` to override the schedule.
+For externally managed schemas, apply `db/chat-attachments-retention.sql` first.

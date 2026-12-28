@@ -58,9 +58,11 @@ public final class ChatPayloads {
     public record MarkRead(UUID messageId) {}
 
     public record SendMessage(UUID clientMessageId, String text, UUID replyToId) {}
+    public record SendAttachment(UUID clientMessageId, String kind) {}
+    public record AttachmentSignal(UUID transferId, UUID recipientId, String type, String sdp) {}
     public record EditMessage(String text) {}
     public record TextMessage(UUID id, UUID conversationId, UUID senderId, UUID clientMessageId,
-                              String text, UUID replyToId, Instant sentAt, Instant editedAt, Instant deletedAt) {}
+                              String text, UUID replyToId, Instant sentAt, Instant editedAt, Instant deletedAt, String attachmentKind) {}
     public record History(List<TextMessage> messages, UUID nextBefore) {}
     public record Delivery(List<String> recipients, TextMessage message) {}
 }

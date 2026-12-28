@@ -6,6 +6,7 @@ import java.util.Map;
 import com.social.base.entity.dto.ChatPayloads;
 import java.io.IOException;
 import java.util.Objects;
+import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
 
 import org.slf4j.Logger;
@@ -91,6 +92,24 @@ public class ChatSocket extends TextWebSocketHandler {
         var payload = new TextMessage(json.writeValueAsString(Map.of(
                 "type", "group-added", "conversationId", event.conversationId())));
         sessions.values().forEach(session -> send(session, payload));
+    }
+
+    public void relayToUser(String recipient, Map<String, ?> event) {
+        var connections = sockets.get(recipient);
+        if (connections == null || connections.isEmpty()) {
+            throw new org.springframework.web.server.ResponseStatusException(
+                    org.springframework.http.HttpStatus.CONFLICT, "The other device needs to be online.");
+        }
+        var frame = new TextMessage(json.writeValueAsString(event));
+        connections.values().forEach(connection -> send(connection, frame));
+    }
+
+    void deliverCallInvite(String recipient, UUID conversationId, String initiator, String mode) {
+        var connections = sockets.get(recipient);
+        if (connections == null) return;
+        var frame = new TextMessage(json.writeValueAsString(Map.of("type", "call-invite", "conversationId", conversationId,
+                "initiator", initiator, "mode", mode)));
+        connections.values().forEach(connection -> send(connection, frame));
     }
 
     private void send(WebSocketSession session, TextMessage payload) {

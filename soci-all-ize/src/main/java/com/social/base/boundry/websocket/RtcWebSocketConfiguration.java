@@ -8,7 +8,7 @@ import org.springframework.web.socket.config.annotation.EnableWebSocket;
 import org.springframework.web.socket.config.annotation.WebSocketConfigurer;
 
 @Configuration(proxyBeanMethods = false)
-@ConditionalOnProperty(name = "app.chat.calls.enabled", havingValue = "true")
+@ConditionalOnProperty(name = "app.rtc.demo.enabled", havingValue = "true")
 @EnableWebSocket
 public class RtcWebSocketConfiguration {
     @Bean
